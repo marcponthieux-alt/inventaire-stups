@@ -44,3 +44,14 @@ if "com.whatsapp" not in s:
 
 manifest.write_text(s, encoding="utf-8")
 print(s)
+
+# ML Kit : les modèles chinois/japonais/coréens/devanagari ne sont pas embarqués (alphabet latin seulement)
+rules = root / "android" / "app" / "proguard-rules.pro"
+rules.write_text(
+    "-dontwarn com.google.mlkit.vision.text.chinese.**\n"
+    "-dontwarn com.google.mlkit.vision.text.devanagari.**\n"
+    "-dontwarn com.google.mlkit.vision.text.japanese.**\n"
+    "-dontwarn com.google.mlkit.vision.text.korean.**\n",
+    encoding="utf-8",
+)
+
