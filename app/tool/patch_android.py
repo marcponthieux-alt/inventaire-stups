@@ -55,3 +55,16 @@ rules.write_text(
     encoding="utf-8",
 )
 
+
+# Analyse « lint » d'Android désactivée pour la version finale (plante sur certaines versions des outils)
+for name in ("build.gradle.kts", "build.gradle"):
+    g = root / "android" / "app" / name
+    if g.exists():
+        t = g.read_text(encoding="utf-8")
+        if "checkReleaseBuilds" not in t:
+            if name.endswith(".kts"):
+                t += "\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n"
+            else:
+                t += "\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n"
+            g.write_text(t, encoding="utf-8")
+        break
