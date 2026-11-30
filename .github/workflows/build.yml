@@ -24,7 +24,6 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: '3.27.4'
           cache: true
       - name: Génération du projet Android
         run: |
@@ -42,6 +41,7 @@ jobs:
           else
             echo "::warning::Secret ANDROID_KEYSTORE_B64 absent : signature temporaire"
           fi
+      - run: flutter --version
       - run: flutter pub get
       - run: flutter build apk --release
       - name: Renommer
