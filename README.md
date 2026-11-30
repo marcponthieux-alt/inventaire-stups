@@ -1,0 +1,48 @@
+# Inventaire stupéfiants
+
+Application d'inventaire des stupéfiants pour l'officine :
+
+- **Smartphones Android** : inventaire hors ligne (photo de la feuille A4, scan DataMatrix, saisie boîtes + unités, code couleur rouge/vert, commentaire, résumé WhatsApp).
+- **PC Windows** : petit serveur local qui centralise les inventaires et une page de consultation (historique, écarts en cours, faibles rotations, références, collaborateurs).
+
+Aucune donnée ne quitte l'officine : les téléphones envoient leurs inventaires au PC par le Wi-Fi local. Les collaborateurs sont enregistrés sous la forme « Prénom + 2 lettres du nom ».
+
+## Téléchargement
+
+Dernière version : onglet **Releases** du dépôt (`InventaireStups.apk` et `InventaireStups-Serveur.exe`).
+
+## Installation du PC (une seule fois)
+
+1. Créez un dossier, par exemple `C:\InventaireStups`, et placez-y `InventaireStups-Serveur.exe`.
+2. Double-cliquez dessus. Une fenêtre noire s'ouvre avec l'**adresse à saisir dans les téléphones**, et la page de consultation s'ouvre dans le navigateur.
+   - Windows SmartScreen peut afficher « Windows a protégé votre ordinateur » : cliquez **Informations complémentaires → Exécuter quand même**.
+   - Si le pare-feu demande une autorisation : cochez **Réseaux privés** et validez.
+3. Laissez cette fenêtre ouverte pendant la journée. Pour un démarrage automatique : placez un raccourci de l'exe dans le dossier `shell:startup` (Win+R → `shell:startup`).
+4. Les données sont dans le sous-dossier `donnees\` (base + sauvegarde quotidienne automatique, 60 jours conservés).
+
+Conseil : donnez au PC une **adresse IP fixe** sur la box/le routeur, sinon l'adresse peut changer et il faudra la ressaisir dans les téléphones.
+
+## Installation des smartphones Android
+
+1. Sur le téléphone, ouvrez la page Releases et téléchargez `InventaireStups.apk`.
+2. Ouvrez le fichier ; autorisez « l'installation d'applications inconnues » pour le navigateur si Android le demande.
+3. Dans l'application : **Réglages (roue dentée) → Scanner le QR code du PC** (page de consultation du PC, onglet Réglages).
+4. Choisissez le collaborateur du jour sur l'écran d'accueil.
+
+Les mises à jour s'installent par-dessus la version précédente sans perte de données.
+
+## Références
+
+Les 13 références de la feuille du 30/11 sont préchargées avec un **nombre d'unités par boîte à vérifier** (onglet Références du PC).
+Pour charger la liste complète : fichier CSV `CIP;Dénomination;Unités par boîte;Forme` à importer depuis l'onglet Références.
+
+## Mots-clés WhatsApp
+
+`#INV_RECEPTION`, `#INV_ROTATION`, `#INV_ECART` (type d'inventaire) · `#CONFORME`, `#ECART`, `#SANSTHEO`, `#NONINVENTORIE` (résultat).
+
+## Développement
+
+- `app/` : application Flutter (Android). Le projet Android est généré à la compilation (`flutter create`) puis complété par `app/tool/patch_android.py`.
+- `server/` : serveur Python (bibliothèque standard + `segno` pour le QR code).
+- `.github/workflows/build.yml` : compilation automatique de l'APK et de l'EXE à chaque modification, publiés dans Releases.
+- La signature Android stable provient du secret `ANDROID_KEYSTORE_B64`.

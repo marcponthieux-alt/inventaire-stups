@@ -1,0 +1,16 @@
+# Flutter
+app/.dart_tool/
+app/build/
+app/android/
+app/ios/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/pubspec.lock
+app/.metadata
+# Serveur
+server/donnees/
+server/build/
+server/dist/
+__pycache__/
+*.spec
+*.keystore

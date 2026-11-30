@@ -1,0 +1,93 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+
+import 'db.dart';
+
+/// Réglages persistants du téléphone.
+class Prefs {
+  static late SharedPreferences _p;
+  static Future<void> init() async {
+    _p = await SharedPreferences.getInstance();
+    if ((_p.getString('device') ?? '').isEmpty) {
+      await _p.setString('device', 'tel-${const Uuid().v4().substring(0, 6)}');
+    }
+  }
+
+  static String get serverUrl => _p.getString('server') ?? '';
+  static Future<void> setServerUrl(String v) => _p.setString('server', normalizeUrl(v));
+  static String get collaborator => _p.getString('collab') ?? '';
+  static Future<void> setCollaborator(String v) => _p.setString('collab', v);
+  static String get device => _p.getString('device') ?? 'tel';
+  static int get rotationDays => _p.getInt('rotDays') ?? 30;
+  static Future<void> setRotationDays(int v) => _p.setInt('rotDays', v);
+  static String get lastSync => _p.getString('lastSync') ?? '';
+  static Future<void> setLastSync(String v) => _p.setString('lastSync', v);
+
+  static String normalizeUrl(String v) {
+    var s = v.trim();
+    if (s.isEmpty) return s;
+    if (!s.startsWith('http://') && !s.startsWith('https://')) s = 'http://$s';
+    if (s.endsWith('/')) s = s.substring(0, s.length - 1);
+    final afterScheme = s.substring(s.indexOf('//') + 2);
+    if (!afterScheme.contains(':')) s = '$s:8765';
+    return s;
+  }
+}
+
+class SyncResult {
+  final bool ok;
+  final String message;
+  SyncResult(this.ok, this.message);
+}
+
+/// Envoie les inventaires en attente au PC et récupère l'état commun.
+class SyncService {
+  static bool _running = false;
+
+  static Future<SyncResult> run() async {
+    final base = Prefs.serverUrl;
+    if (base.isEmpty) return SyncResult(false, 'Adresse du PC non configurée (Réglages)');
+    if (_running) return SyncResult(false, 'Synchronisation déjà en cours');
+    _running = true;
+    try {
+      final dbi = LocalDb.instance;
+      final counts = await dbi.unsyncedCounts();
+      final refs = await dbi.dirtyRefs();
+      final consumed = await dbi.usedUnreportedProposals();
+      final body = jsonEncode({
+        'device': Prefs.device,
+        'counts': counts.map((c) => c.toMap()).toList(),
+        'references': refs.map((r) => r.toMap()).toList(),
+        'collaborators': await dbi.collaborators(),
+        'consumed': consumed,
+      });
+      final resp = await http
+          .post(Uri.parse('$base/api/sync'), headers: {'Content-Type': 'application/json'}, body: body)
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode != 200) return SyncResult(false, 'Erreur du PC (${resp.statusCode})');
+      final state = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+      await dbi.applyServerState(state, counts.map((c) => c.id).toList(), consumed);
+      await Prefs.setLastSync(DateTime.now().toIso8601String());
+      return SyncResult(true, counts.isEmpty ? 'À jour avec le PC' : '${counts.length} comptage(s) envoyé(s) au PC');
+    } on TimeoutException {
+      return SyncResult(false, 'PC injoignable : êtes-vous sur le Wi-Fi de la pharmacie ?');
+    } catch (e) {
+      return SyncResult(false, 'PC injoignable : êtes-vous sur le Wi-Fi de la pharmacie ?');
+    } finally {
+      _running = false;
+    }
+  }
+
+  static Future<bool> test(String url) async {
+    try {
+      final r = await http.get(Uri.parse('${Prefs.normalizeUrl(url)}/api/info')).timeout(const Duration(seconds: 5));
+      return r.statusCode == 200 && r.body.contains('inventaire-stups');
+    } catch (_) {
+      return false;
+    }
+  }
+}

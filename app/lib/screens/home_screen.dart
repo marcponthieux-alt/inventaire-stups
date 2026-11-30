@@ -1,0 +1,279 @@
+import 'package:flutter/material.dart';
+
+import '../db.dart';
+import '../models.dart';
+import '../sync.dart';
+import '../ui.dart';
+import 'control_screen.dart';
+import 'history_screen.dart';
+import 'session_screen.dart';
+import 'settings_screen.dart';
+import 'sheet_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _pending = 0;
+  int _ecarts = 0;
+  bool _syncing = false;
+  String _syncMsg = '';
+  bool _syncOk = false;
+  Map<String, dynamic>? _open;
+  List<Proposal> _proposals = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+    _sync();
+  }
+
+  Future<void> _refresh() async {
+    final db = LocalDb.instance;
+    final pending = await db.unsyncedCount();
+    final ecarts = (await db.openEcarts()).length;
+    final open = await db.openSession();
+    final props = await db.pendingProposals();
+    if (mounted) {
+      setState(() {
+        _pending = pending;
+        _ecarts = ecarts;
+        _open = open;
+        _proposals = props;
+      });
+    }
+  }
+
+  Future<void> _sync() async {
+    if (Prefs.serverUrl.isEmpty) {
+      setState(() => _syncMsg = 'PC non configuré : ouvrez les Réglages');
+      return;
+    }
+    setState(() => _syncing = true);
+    final r = await SyncService.run();
+    if (!mounted) return;
+    setState(() {
+      _syncing = false;
+      _syncOk = r.ok;
+      _syncMsg = r.ok ? 'Synchronisé avec le PC · ${fmtDateTime(nowIso()).substring(11)}' : r.message;
+    });
+    _refresh();
+  }
+
+  Future<bool> _ensureCollaborator() async {
+    if (Prefs.collaborator.isNotEmpty) return true;
+    await _chooseCollaborator();
+    return Prefs.collaborator.isNotEmpty;
+  }
+
+  Future<void> _chooseCollaborator() async {
+    final known = await LocalDb.instance.collaborators();
+    if (!mounted) return;
+    final first = TextEditingController();
+    final last = TextEditingController();
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Collaborateur du jour'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final n in known)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(n == Prefs.collaborator ? Icons.radio_button_checked : Icons.radio_button_off, color: C.pri),
+                title: Text(n, style: const TextStyle(fontWeight: FontWeight.w600)),
+                onTap: () => Navigator.pop(ctx, n),
+              ),
+            if (known.isNotEmpty) const Divider(),
+            const Text('Nouveau collaborateur', style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            TextField(controller: first, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Prénom')),
+            const SizedBox(height: 8),
+            TextField(controller: last, decoration: const InputDecoration(labelText: 'Nom', helperText: 'Seules les 2 premières lettres sont gardées')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(100, 44)),
+            onPressed: () {
+              final n = formatCollaborator(first.text, last.text);
+              if (n.isNotEmpty) Navigator.pop(ctx, n);
+            },
+            child: const Text('Ajouter'),
+          ),
+        ],
+      ),
+    );
+    if (chosen == null) return;
+    await LocalDb.instance.addCollaborator(chosen);
+    await Prefs.setCollaborator(chosen);
+    setState(() {});
+  }
+
+  Future<void> _go(Widget screen) async {
+    if (!await _ensureCollaborator() || !mounted) return;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+    _refresh();
+  }
+
+  Future<void> _resume() async {
+    final o = _open!;
+    await _go(SessionScreen(
+      sessionId: o['id'] as String,
+      type: o['type'] as String,
+      items: LocalDb.decodeItems(o['items'] as String),
+      proposalId: o['proposal_id'] as String?,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final collab = Prefs.collaborator;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Inventaire stupéfiants', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+        actions: [
+          IconButton(
+            tooltip: 'Réglages',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () async {
+              await Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
+              _refresh();
+              setState(() => _syncMsg = Prefs.serverUrl.isEmpty ? _syncMsg : 'Réglages enregistrés');
+            },
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _sync,
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+          CardBox(
+            color: _syncOk ? C.okBg : C.naBg,
+            border: Colors.transparent,
+            padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+            onTap: _syncing ? null : _sync,
+            child: Row(children: [
+              _syncing
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(_syncOk ? Icons.check_circle : Icons.sync, size: 20, color: _syncOk ? C.ok : C.na),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '${_syncing ? 'Synchronisation…' : _syncMsg}'
+                  '${_pending > 0 ? '\n$_pending comptage(s) en attente d\'envoi' : ''}',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _syncOk ? C.ok : C.na),
+                ),
+              ),
+              const Icon(Icons.refresh, size: 20, color: C.muted),
+              const SizedBox(width: 8),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          CardBox(
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Collaborateur du jour', style: TextStyle(fontSize: 12, color: C.muted)),
+                  Text(collab.isEmpty ? 'À choisir' : collab, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                ]),
+              ),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(100, 44)),
+                onPressed: _chooseCollaborator,
+                child: const Text('Changer'),
+              ),
+            ]),
+          ),
+          if (_open != null) ...[
+            const SizedBox(height: 12),
+            CardBox(
+              color: C.priBg,
+              border: C.pri,
+              onTap: _resume,
+              child: Row(children: [
+                const Icon(Icons.play_circle_fill, color: C.pri, size: 30),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Reprendre : ${SessionType.label(_open!['type'] as String)}\ncommencé le ${fmtDateTime(_open!['started_at'] as String)}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ]),
+            ),
+          ],
+          for (final p in _proposals) ...[
+            const SizedBox(height: 12),
+            CardBox(
+              color: C.warnBg,
+              border: C.warn,
+              onTap: () => _go(ControlScreen(kind: p.kind, proposal: p)),
+              child: Row(children: [
+                const Icon(Icons.assignment_outlined, color: C.warn, size: 28),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Liste proposée par le PC : ${SessionType.label(p.kind)} · ${p.cips.length} réf.',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ]),
+            ),
+          ],
+          const SizedBox(height: 16),
+          _module(Icons.photo_camera_outlined, C.priBg, C.pri, 'Inventaire à réception',
+              'Photo de la feuille A4, puis scan des boîtes', () => _go(const SheetScreen())),
+          _module(Icons.schedule, C.warnBg, C.warn, 'Faibles rotations', 'Références non inventoriées depuis X jours',
+              () => _go(const ControlScreen(kind: SessionType.rotation))),
+          _module(Icons.error_outline, C.koBg, C.ko, 'Écarts en cours',
+              _ecarts == 0 ? 'Aucun écart en attente' : '$_ecarts référence(s) à recontrôler',
+              () => _go(const ControlScreen(kind: SessionType.ecart)),
+              badge: _ecarts),
+          _module(Icons.search, C.naBg, C.na, 'Historique des contrôles', 'Recherche par dénomination',
+              () => _go(const HistoryScreen())),
+          const SizedBox(height: 12),
+          const Text('Fonctionne sans internet · envoi au PC par le Wi-Fi de l\'officine',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: C.muted)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _module(IconData icon, Color bg, Color fg, String title, String sub, VoidCallback onTap, {int badge = 0}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: CardBox(
+          padding: const EdgeInsets.all(18),
+          onTap: onTap,
+          child: Row(children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+              child: Icon(icon, color: fg, size: 28),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(sub, style: const TextStyle(fontSize: 14, color: C.muted)),
+              ]),
+            ),
+            if (badge > 0)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(color: C.ko, borderRadius: BorderRadius.circular(12)),
+                child: Text('$badge', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+              )
+            else
+              const Icon(Icons.chevron_right, color: C.muted),
+          ]),
+        ),
+      );
+}

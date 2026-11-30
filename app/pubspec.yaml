@@ -1,0 +1,28 @@
+name: inventaire_stups
+description: Inventaire des stupéfiants - fonctionne hors ligne, synchronisation avec le PC de la pharmacie.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  sqflite: ^2.3.3
+  path: ^1.9.0
+  shared_preferences: ^2.3.2
+  http: ^1.2.2
+  uuid: ^4.5.1
+  mobile_scanner: ^6.0.2
+  google_mlkit_text_recognition: ^0.14.0
+  image_picker: ^1.1.2
+  permission_handler: ^11.3.1
+  share_plus: ^10.1.2
+  url_launcher: ^6.3.1
+
+dev_dependencies:
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

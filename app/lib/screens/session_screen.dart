@@ -1,0 +1,386 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../codes.dart';
+import '../db.dart';
+import '../models.dart';
+import '../sync.dart';
+import '../ui.dart';
+import 'count_screen.dart';
+import 'pickers.dart';
+
+/// Une séance d'inventaire (réception, faibles rotations ou contrôle des écarts).
+class SessionScreen extends StatefulWidget {
+  final String sessionId;
+  final String type;
+  final List<SessionItem> items;
+  final String? proposalId;
+
+  const SessionScreen({super.key, required this.sessionId, required this.type, required this.items, this.proposalId});
+
+  @override
+  State<SessionScreen> createState() => _SessionScreenState();
+}
+
+class _SessionScreenState extends State<SessionScreen> {
+  late List<SessionItem> _items;
+  Map<String, CountRecord> _counts = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _items = widget.items;
+    _persist();
+    _reload();
+  }
+
+  Future<void> _persist() => LocalDb.instance
+      .saveSession(widget.sessionId, widget.type, Prefs.collaborator, _items, proposalId: widget.proposalId);
+
+  Future<void> _reload() async {
+    final list = await LocalDb.instance.countsForSession(widget.sessionId);
+    if (mounted) setState(() => _counts = {for (final c in list) c.cip: c});
+  }
+
+  Future<void> _count(SessionItem item, {BoxCode? code}) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CountScreen(
+          sessionId: widget.sessionId,
+          sessionType: widget.type,
+          item: item,
+          code: code,
+          existing: _counts[item.cip],
+        ),
+      ),
+    );
+    await _reload();
+  }
+
+  Future<void> _scan() async {
+    final a = await acquireRef(context);
+    if (a == null || !mounted) return;
+    final found = _items.where((i) => i.cip == a.ref.cip);
+    if (found.isNotEmpty) {
+      await _count(found.first, code: a.code);
+    } else {
+      await _addOffList(a);
+    }
+  }
+
+  Future<void> _addOffList([Acquired? a]) async {
+    a ??= await acquireRef(context);
+    if (a == null || !mounted) return;
+    final existing = _items.where((i) => i.cip == a!.ref.cip);
+    if (existing.isNotEmpty) return _count(existing.first, code: a.code);
+    final (ok, theo) = await askTheo(context, a.ref.name);
+    if (!ok || !mounted) return;
+    final item = SessionItem(cip: a.ref.cip, name: a.ref.name, unitsPerBox: a.ref.unitsPerBox, theo: theo, offList: true);
+    setState(() => _items = [..._items, item]);
+    await _persist();
+    await _count(item, code: a.code);
+  }
+
+  Future<void> _finish() async {
+    final missing = _items.where((i) => !_counts.containsKey(i.cip)).toList();
+    if (_counts.isEmpty) {
+      final quit = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Aucune référence inventoriée'),
+          content: const Text('Abandonner cet inventaire ?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Continuer')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Abandonner')),
+          ],
+        ),
+      );
+      if (quit == true) {
+        await LocalDb.instance.deleteSession(widget.sessionId);
+        if (mounted) Navigator.pop(context);
+      }
+      return;
+    }
+    if (missing.isNotEmpty) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('${missing.length} référence(s) non inventoriée(s)'),
+          content: Text(missing.map((m) => '• ${m.name}').join('\n')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Continuer l\'inventaire')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Terminer quand même')),
+          ],
+        ),
+      );
+      if (go != true) return;
+    }
+    await LocalDb.instance.finishSession(widget.sessionId);
+    if (widget.proposalId != null) await LocalDb.instance.markProposalUsed(widget.proposalId!);
+    if (!mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SummaryScreen(sessionId: widget.sessionId, type: widget.type, missing: missing.map((m) => m.name).toList()),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final done = _items.where((i) => _counts.containsKey(i.cip)).length;
+    final todo = _items.where((i) => !_counts.containsKey(i.cip)).toList();
+    final counted = _items.where((i) => _counts.containsKey(i.cip)).toList();
+    return PopScope(
+      canPop: true,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(SessionType.label(widget.type), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            Text('${fmtDate(nowIso())} · ${Prefs.collaborator}', style: const TextStyle(fontSize: 13, color: C.muted)),
+          ]),
+        ),
+        body: SafeArea(
+          child: Column(children: [
+            Expanded(
+              child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+                if (_items.isNotEmpty) ...[
+                  Row(children: [
+                    const Expanded(child: Text('Progression', style: TextStyle(fontWeight: FontWeight.w600))),
+                    Text('$done / ${_items.length} inventoriées', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  ]),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: _items.isEmpty ? 0 : done / _items.length,
+                      minHeight: 8,
+                      backgroundColor: C.line,
+                      color: C.pri,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+                FilledButton.icon(
+                  onPressed: _scan,
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text('Scanner une boîte (DataMatrix)'),
+                ),
+                const SizedBox(height: 14),
+                if (_items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text('Scannez chaque boîte à inventorier.\nUn stock théorique pourra être saisi (facultatif).',
+                        textAlign: TextAlign.center, style: TextStyle(color: C.muted)),
+                  ),
+                for (final it in [...todo, ...counted]) _row(it),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Row(children: [
+                Expanded(child: OutlinedButton(onPressed: () => _addOffList(), child: const Text('+ Hors liste'))),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: C.ink, minimumSize: const Size.fromHeight(50)),
+                    onPressed: _finish,
+                    child: const Text('Terminer'),
+                  ),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(SessionItem it) {
+    final c = _counts[it.cip];
+    final theoTxt = it.theo == null ? 'Théo : non renseigné' : 'Théo : ${it.theo} u = ${decomp(it.theo!, it.unitsPerBox)}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: CardBox(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        onTap: () => _count(it),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(it.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(theoTxt, style: const TextStyle(fontSize: 12, color: C.muted)),
+              if (c != null)
+                Text('Compté : ${c.total} u (${decomp(c.total, it.unitsPerBox)})',
+                    style: const TextStyle(fontSize: 12, color: C.ink, fontWeight: FontWeight.w600)),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          c == null ? const Chip2('À FAIRE', C.naBg, C.na) : Chip2.result(c.result),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Fin d'inventaire : bilan, synchronisation et résumé WhatsApp.
+class SummaryScreen extends StatefulWidget {
+  final String sessionId;
+  final String type;
+  final List<String> missing;
+  const SummaryScreen({super.key, required this.sessionId, required this.type, this.missing = const []});
+
+  @override
+  State<SummaryScreen> createState() => _SummaryScreenState();
+}
+
+class _SummaryScreenState extends State<SummaryScreen> {
+  List<CountRecord> _counts = [];
+  SyncResult? _sync;
+  bool _syncing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    LocalDb.instance.countsForSession(widget.sessionId).then((v) {
+      if (mounted) setState(() => _counts = v);
+    });
+    _doSync();
+  }
+
+  Future<void> _doSync() async {
+    setState(() => _syncing = true);
+    final r = await SyncService.run();
+    if (mounted) setState(() {
+      _sync = r;
+      _syncing = false;
+    });
+  }
+
+  int _n(String r) => _counts.where((c) => c.result == r).length;
+
+  String _text() {
+    final b = StringBuffer();
+    final when = _counts.isEmpty ? nowIso() : _counts.last.countedAt;
+    b.writeln('${SessionType.hashtag(widget.type)} ${fmtDateTime(when)}');
+    b.writeln('Par : ${Prefs.collaborator} · ${_counts.length} réf.');
+    final parts = <String>['${_n(Result.conforme)} #CONFORME', '${_n(Result.ecart)} #ECART'];
+    if (_n(Result.sansTheo) > 0) parts.add('${_n(Result.sansTheo)} #SANSTHEO');
+    b.writeln('BILAN : ${parts.join(' · ')}');
+    b.writeln();
+    final sorted = [..._counts]..sort((a, c) {
+        const order = {Result.ecart: 0, Result.sansTheo: 1, Result.conforme: 2};
+        return (order[a.result] ?? 3).compareTo(order[c.result] ?? 3);
+      });
+    for (final c in sorted) {
+      final hl = c.offList ? ' (hors liste)' : '';
+      switch (c.result) {
+        case Result.conforme:
+          b.writeln('✅ #CONFORME ${c.name}$hl : ${c.total} u (${decomp(c.total, c.unitsPerBox)})');
+        case Result.ecart:
+          {
+            final d = c.diff!;
+            b.writeln('❌ #ECART ${c.name}$hl : ${c.total} u / théo ${c.theo} (${d > 0 ? '+' : ''}$d)');
+          }
+        default:
+          b.writeln('⚪ #SANSTHEO ${c.name}$hl : ${c.total} u (${decomp(c.total, c.unitsPerBox)})');
+      }
+      if (c.comment.isNotEmpty) b.writeln('     « ${c.comment} »');
+    }
+    if (widget.missing.isNotEmpty) {
+      b.writeln();
+      b.writeln('⚠️ #NONINVENTORIE : ${widget.missing.join(', ')}');
+    }
+    return b.toString().trim();
+  }
+
+  Future<void> _whatsapp() async {
+    final t = _text();
+    try {
+      final ok = await launchUrl(Uri.parse('whatsapp://send?text=${Uri.encodeComponent(t)}'),
+          mode: LaunchMode.externalApplication);
+      if (ok) return;
+    } catch (_) {}
+    await Share.share(t);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = _text();
+    Widget tile(int n, String label, String r) {
+      final (bg, fg) = resultColors(r);
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+          child: Column(children: [
+            Text('$n', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: fg)),
+            Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: fg)),
+          ]),
+        ),
+      );
+    }
+
+    final syncOk = _sync?.ok == true;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Inventaire terminé')),
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+          Row(children: [
+            tile(_n(Result.conforme), 'CONFORME', Result.conforme),
+            const SizedBox(width: 8),
+            tile(_n(Result.ecart), 'ECART', Result.ecart),
+            const SizedBox(width: 8),
+            tile(_n(Result.sansTheo), 'SANS THÉO', Result.sansTheo),
+          ]),
+          const SizedBox(height: 12),
+          CardBox(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              _syncing
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(syncOk ? Icons.check_circle : Icons.cloud_off, color: syncOk ? C.ok : C.warn, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _syncing
+                      ? 'Envoi au PC de la pharmacie…'
+                      : syncOk
+                          ? 'Enregistré et envoyé au PC de la pharmacie'
+                          : 'Enregistré sur le téléphone. ${_sync?.message ?? ''}\nL\'envoi se fera à la prochaine connexion.',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (!_syncing && !syncOk) TextButton(onPressed: _doSync, child: const Text('Réessayer')),
+            ]),
+          ),
+          const SizedBox(height: 14),
+          const Text('Résumé WhatsApp', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          CardBox(child: SelectableText(text, style: const TextStyle(fontSize: 13, height: 1.45))),
+          const SizedBox(height: 16),
+          FilledButton.icon(onPressed: _whatsapp, icon: const Icon(Icons.send), label: const Text('Envoyer sur WhatsApp')),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: text));
+                  toast(context, 'Texte copié');
+                },
+                child: const Text('Copier'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton(onPressed: () => Share.share(text), child: const Text('Partager…'))),
+          ]),
+          const SizedBox(height: 8),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Retour à l\'accueil')),
+        ]),
+      ),
+    );
+  }
+}

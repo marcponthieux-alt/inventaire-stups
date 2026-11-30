@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventaire stupéfiants · Poste de consultation</title>
+<style>
+:root{--ink:#111827;--muted:#4B5563;--line:#E5E7EB;--bg:#F4F6F8;--pri:#0F5C8C;--ok:#067647;--okbg:#DCFAE6;--ko:#B42318;--kobg:#FEE4E2;--na:#344054;--nabg:#EAECF0;--warn:#B93815;--warnbg:#FDEAD7}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:#fff;border-bottom:1px solid var(--line)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+.top{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;padding:14px 0}
+h1{font-size:20px;margin:0}
+.sub{font-size:13px;color:var(--muted)}
+.status{background:var(--okbg);color:var(--ok);border-radius:8px;padding:8px 12px;font-size:13px;font-weight:600}
+nav{display:flex;gap:2px;flex-wrap:wrap}
+nav button{padding:12px 14px;border:0;border-bottom:3px solid transparent;background:none;font:600 14px inherit;font-family:inherit;color:var(--muted);cursor:pointer}
+nav button.on{color:var(--pri);border-bottom-color:var(--pri)}
+nav .badge{background:var(--ko);color:#fff;border-radius:10px;padding:1px 7px;font-size:12px;margin-left:4px}
+main{padding:20px 0 60px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:14px}
+.f{display:flex;flex-direction:column;gap:4px}
+.f label{font-size:12px;font-weight:600;color:var(--muted)}
+input,select,textarea{height:40px;border:1px solid #D0D5DD;border-radius:8px;padding:0 10px;font:500 14px inherit;font-family:inherit;background:#fff}
+textarea{height:auto;padding:10px}
+button.b{height:40px;padding:0 14px;border-radius:8px;border:1px solid #D0D5DD;background:#fff;font:600 14px inherit;font-family:inherit;cursor:pointer;color:var(--ink)}
+button.p{background:var(--pri);border-color:var(--pri);color:#fff}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px}
+.tbl{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:#F9FAFB;text-align:left;color:var(--muted);font-weight:600;padding:10px 12px;white-space:nowrap}
+td{padding:9px 12px;border-top:1px solid #F2F4F7;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.chip{font-size:11px;font-weight:800;letter-spacing:.03em;padding:3px 8px;border-radius:6px;white-space:nowrap}
+.CONFORME{background:var(--okbg);color:var(--ok)}.ECART{background:var(--kobg);color:var(--ko)}.SANSTHEO{background:var(--nabg);color:var(--na)}
+.age{background:var(--warnbg);color:var(--warn)}
+.empty{padding:30px;text-align:center;color:var(--muted)}
+.grid{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.grid>.main{flex:999 1 560px;min-width:0}.grid>.side{flex:1 1 280px}
+.side{padding:16px;display:flex;flex-direction:column;gap:12px}
+.hint{font-size:12px;color:var(--muted)}
+.hide{display:none}
+.msg{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px}
+@media print{header,.bar,.noprint{display:none}body{background:#fff}}
+</style>
+</head>
+<body>
+<header>
+<div class="wrap top">
+<div><h1>Inventaire stupéfiants · Poste de consultation</h1><div class="sub" id="addr"></div></div>
+<div class="status" id="status">Serveur actif</div>
+</div>
+<div class="wrap"><nav id="nav">
+<button data-t="hist" class="on">Historique</button>
+<button data-t="ecarts">Écarts en cours <span class="badge hide" id="nbEcarts"></span></button>
+<button data-t="rot">Faibles rotations</button>
+<button data-t="refs">Références</button>
+<button data-t="cfg">Réglages</button>
+</nav></div>
+</header>
+<main class="wrap">
+
+<section id="t-hist">
+<div class="bar">
+<div class="f" style="flex:1 1 240px"><label for="q">Dénomination ou CIP</label><input id="q" placeholder="ex. OXYCODONE"></div>
+<div class="f"><label for="days">Période</label><select id="days"><option value="30">30 derniers jours</option><option value="90" selected>90 derniers jours</option><option value="365">12 mois</option><option value="">Tout</option></select></div>
+<div class="f"><label for="res">Résultat</label><select id="res"><option value="">Tous</option><option value="CONFORME">Conforme</option><option value="ECART">Écart</option><option value="SANSTHEO">Sans théo</option></select></div>
+<div class="f"><label for="typ">Type</label><select id="typ"><option value="">Tous</option><option value="RECEPTION">Réception</option><option value="ROTATION">Faible rotation</option><option value="ECART">Contrôle d'écart</option></select></div>
+<button class="b" id="csv">Exporter CSV</button>
+</div>
+<div class="card tbl"><table><thead><tr><th>Date</th><th>Type</th><th>Référence</th><th>Théo</th><th>Compté</th><th>Détail</th><th>Résultat</th><th>Collaborateur</th><th>Lot · Exp</th><th>Commentaire</th></tr></thead><tbody id="histBody"></tbody></table></div>
+</section>
+
+<section id="t-ecarts" class="hide">
+<div class="grid">
+<div class="main card tbl"><table><thead><tr><th><input type="checkbox" id="ecAll" checked aria-label="Tout sélectionner"></th><th>Référence</th><th>Date de l'écart</th><th>Théo</th><th>Compté</th><th>Écart</th><th>Collaborateur</th><th>Commentaire</th></tr></thead><tbody id="ecBody"></tbody></table></div>
+<div class="side card noprint">
+<b>Écarts en cours</b>
+<div class="hint">Une référence reste dans cette liste tant qu'un nouvel inventaire CONFORME n'a pas été enregistré.</div>
+<button class="b" onclick="window.print()">Imprimer la liste</button>
+<button class="b p" id="ecProp">Proposer ce contrôle aux smartphones</button>
+<div class="hint">La liste apparaîtra sur le téléphone du prochain collaborateur synchronisé.</div>
+</div>
+</div>
+</section>
+
+<section id="t-rot" class="hide">
+<div class="grid">
+<div class="main card tbl"><table><thead><tr><th><input type="checkbox" id="rotAll" checked aria-label="Tout sélectionner"></th><th>Référence</th><th>CIP</th><th>Dernier inventaire</th><th>Par</th><th>Ancienneté</th></tr></thead><tbody id="rotBody"></tbody></table></div>
+<div class="side card noprint">
+<b>Liste de contrôle</b>
+<div style="display:flex;align-items:center;gap:8px">Non inventoriées depuis <input id="rotDays" type="number" value="30" min="1" style="width:70px;text-align:center"> jours</div>
+<button class="b" onclick="window.print()">Imprimer la liste</button>
+<button class="b p" id="rotProp">Proposer cet inventaire aux smartphones</button>
+<div class="hint">La liste apparaîtra sur le téléphone du prochain collaborateur synchronisé.</div>
+</div>
+</div>
+</section>
+
+<section id="t-refs" class="hide">
+<div class="grid">
+<div class="main card tbl"><table><thead><tr><th>Dénomination</th><th>CIP</th><th>Forme</th><th>Unités / boîte</th><th>Statut</th><th></th></tr></thead><tbody id="refBody"></tbody></table></div>
+<div class="side card">
+<b id="refFormTitle">Ajouter / modifier une référence</b>
+<div class="f"><label for="rCip">CIP13</label><input id="rCip" placeholder="3400…"></div>
+<div class="f"><label for="rName">Dénomination</label><input id="rName"></div>
+<div class="f"><label for="rForm">Forme</label><input id="rForm" placeholder="Comprimé, gélule, patch…"></div>
+<div class="f"><label for="rUpb">Unités par boîte</label><input id="rUpb" type="number" min="1" value="28"></div>
+<button class="b p" id="rSave">Enregistrer</button>
+<hr style="border:0;border-top:1px solid var(--line);width:100%">
+<b>Importer une liste (CSV)</b>
+<div class="hint">Une ligne par référence : CIP;Dénomination;Unités par boîte;Forme (facultatif)</div>
+<input type="file" id="csvFile" accept=".csv,.txt" style="height:auto;padding:8px">
+</div>
+</div>
+</section>
+
+<section id="t-cfg" class="hide">
+<div class="grid">
+<div class="main card side">
+<b>Connexion des smartphones</b>
+<div>Dans l'application, ouvrez <b>Réglages → Serveur</b>, puis scannez ce QR code ou saisissez l'adresse :</div>
+<div style="font-size:22px;font-weight:800" id="cfgUrl"></div>
+<img id="qr" src="/qr.svg" alt="QR code de l'adresse du serveur" style="width:220px;height:220px">
+<div class="hint">Les téléphones doivent être connectés au Wi-Fi de l'officine. Si Windows demande une autorisation du pare-feu, acceptez pour les « réseaux privés ».</div>
+</div>
+<div class="side card">
+<b>Collaborateurs</b>
+<div id="collabList"></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="newFirst" placeholder="Prénom" style="flex:1 1 120px"><input id="newLast" placeholder="Nom" style="flex:1 1 120px"><button class="b" id="addCollab">Ajouter</button></div>
+<div class="hint">Seuls le prénom et les 2 premières lettres du nom sont enregistrés (ex. Marie Du.).</div>
+</div>
+</div>
+</section>
+</main>
+<div class="msg hide" id="msg"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtDate = (s) => s ? s.slice(8,10) + "/" + s.slice(5,7) + "/" + s.slice(0,4) + " " + s.slice(11,16) : "—";
+const typeLabel = {RECEPTION:"Réception", ROTATION:"Faible rotation", ECART:"Contrôle d'écart"};
+const resLabel = {CONFORME:"CONFORME", ECART:"ECART", SANSTHEO:"SANS THÉO"};
+let refsCache = [];
+function toast(t){ const m=$("msg"); m.textContent=t; m.classList.remove("hide"); setTimeout(()=>m.classList.add("hide"),2500); }
+async function api(path, opts){ const r = await fetch(path, opts); if(!r.ok){ const e = await r.json().catch(()=>({})); throw new Error(e.error||r.status);} return r.json(); }
+function detail(c){ const u=c.units_per_box||1; return `${c.boxes} bt + ${c.units} u`; }
+function decomp(n,u){ if(n==null||n==="") return "—"; u=u||1; return `${n} u = ${Math.floor(n/u)} bt + ${n%u} u`; }
+
+document.querySelectorAll("#nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#nav button").forEach(x => x.classList.toggle("on", x===b));
+  document.querySelectorAll("main section").forEach(s => s.classList.toggle("hide", s.id !== "t-"+b.dataset.t));
+  load(b.dataset.t);
+});
+
+function histQuery(){ const p = new URLSearchParams({q:$("q").value, days:$("days").value, result:$("res").value, type:$("typ").value}); return p.toString(); }
+async function loadHist(){
+  const rows = await api("/api/counts?"+histQuery());
+  $("histBody").innerHTML = rows.length ? rows.map(c => `<tr>
+    <td style="white-space:nowrap">${fmtDate(c.counted_at)}</td><td>${typeLabel[c.session_type]||esc(c.session_type)}</td>
+    <td><b>${esc(c.name)}</b>${c.off_list? ' <span class="hint">(hors liste)</span>':''}</td>
+    <td class="n">${c.theo ?? "—"}</td><td class="n"><b>${c.total}</b></td><td style="white-space:nowrap">${detail(c)}</td>
+    <td><span class="chip ${c.result}">${resLabel[c.result]||c.result}</span>${c.result==="ECART"? ` <b style="color:var(--ko)">${c.total-c.theo>0?"+":""}${c.total-c.theo}</b>`:""}</td>
+    <td>${esc(c.collaborator)}</td><td style="white-space:nowrap" class="hint">${esc(c.lot||"—")} · ${esc(c.exp||"—")}</td><td>${esc(c.comment||"—")}</td></tr>`).join("")
+    : `<tr><td colspan="10" class="empty">Aucun inventaire trouvé.</td></tr>`;
+}
+["q","days","res","typ"].forEach(id => $(id).addEventListener(id==="q"?"input":"change", loadHist));
+$("csv").onclick = () => location.href = "/api/export.csv?"+histQuery();
+
+let ecRows = [];
+async function loadEcarts(){
+  ecRows = await api("/api/ecarts");
+  const nb = $("nbEcarts"); nb.textContent = ecRows.length; nb.classList.toggle("hide", !ecRows.length);
+  if ($("t-ecarts").classList.contains("hide")) return;
+  $("ecBody").innerHTML = ecRows.length ? ecRows.map(c => `<tr><td><input type="checkbox" class="ecChk" value="${c.cip}" checked aria-label="Sélectionner"></td>
+    <td><b>${esc(c.ref_name)}</b></td><td>${fmtDate(c.counted_at)}</td><td class="n">${c.theo}</td><td class="n">${c.total}</td>
+    <td class="n" style="color:var(--ko);font-weight:800">${c.diff>0?"+":""}${c.diff}</td><td>${esc(c.collaborator)}</td><td>${esc(c.comment||"—")}</td></tr>`).join("")
+    : `<tr><td colspan="8" class="empty">Aucun écart en cours. Tout est conforme.</td></tr>`;
+}
+$("ecAll").onchange = (e) => document.querySelectorAll(".ecChk").forEach(x => x.checked = e.target.checked);
+$("ecProp").onclick = () => propose("ECART", ".ecChk");
+
+async function loadRot(){
+  const rows = await api("/api/rotations?days="+($("rotDays").value||30));
+  $("rotBody").innerHTML = rows.length ? rows.map(r => `<tr><td><input type="checkbox" class="rotChk" value="${r.cip}" checked aria-label="Sélectionner"></td>
+    <td><b>${esc(r.name)}</b></td><td>${r.cip}</td><td>${r.last_date? fmtDate(r.last_date).slice(0,10):"Jamais"}</td><td>${esc(r.last_who||"—")}</td>
+    <td><span class="chip age">${r.age_days==null?"jamais":r.age_days+" j"}</span></td></tr>`).join("")
+    : `<tr><td colspan="6" class="empty">Toutes les références ont été inventoriées récemment.</td></tr>`;
+}
+$("rotDays").oninput = loadRot;
+$("rotAll").onchange = (e) => document.querySelectorAll(".rotChk").forEach(x => x.checked = e.target.checked);
+$("rotProp").onclick = () => propose("ROTATION", ".rotChk");
+
+async function propose(kind, sel){
+  const cips = [...document.querySelectorAll(sel)].filter(x => x.checked).map(x => x.value);
+  if (!cips.length) return toast("Aucune référence sélectionnée");
+  await api("/api/proposals", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({kind, cips})});
+  toast(`Liste de ${cips.length} référence(s) proposée aux smartphones`);
+}
+
+async function loadRefs(){
+  refsCache = await api("/api/references");
+  $("refBody").innerHTML = refsCache.map((r,i) => `<tr><td><b>${esc(r.name)}</b></td><td>${r.cip}</td><td>${esc(r.form)}</td><td class="n">${r.units_per_box}</td>
+    <td>${r.active? "Active" : '<span class="hint">Désactivée</span>'}</td>
+    <td style="white-space:nowrap"><button class="b" onclick="editRef(${i})">Modifier</button> ${r.active? `<button class="b" onclick="delRef('${r.cip}')">Désactiver</button>`:""}</td></tr>`).join("");
+}
+window.editRef = (i) => { const r = refsCache[i]; $("rCip").value=r.cip; $("rName").value=r.name; $("rForm").value=r.form; $("rUpb").value=r.units_per_box; $("rName").focus(); };
+window.delRef = async (cip) => { if(!confirm("Désactiver cette référence ? Son historique est conservé.")) return; await api("/api/references/"+cip,{method:"DELETE"}); loadRefs(); };
+$("rSave").onclick = async () => {
+  try {
+    await api("/api/references", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({cip:$("rCip").value.trim(), name:$("rName").value.trim(), form:$("rForm").value.trim(), units_per_box: parseInt($("rUpb").value,10)||1, active:1})});
+    toast("Référence enregistrée"); ["rCip","rName","rForm"].forEach(id => $(id).value=""); loadRefs();
+  } catch(e){ toast("Erreur : "+e.message); }
+};
+$("csvFile").onchange = async (e) => {
+  const f = e.target.files[0]; if(!f) return;
+  const r = await api("/api/references/import", {method:"POST", body: await f.text()});
+  toast(r.imported+" référence(s) importée(s)"); e.target.value=""; loadRefs();
+};
+
+async function loadCfg(){
+  const info = await api("/api/info"); $("cfgUrl").textContent = info.url;
+  const list = await api("/api/collaborators");
+  $("collabList").innerHTML = list.map(n => `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0">${esc(n)} <button class="b" onclick="delCollab('${encodeURIComponent(n)}')">Retirer</button></div>`).join("") || '<div class="hint">Aucun collaborateur enregistré.</div>';
+}
+window.delCollab = async (n) => { await api("/api/collaborators/"+n,{method:"DELETE"}); loadCfg(); };
+$("addCollab").onclick = async () => { const f=$("newFirst").value.trim(); if(!f) return; await api("/api/collaborators",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({first:f,last:$("newLast").value})}); $("newFirst").value=""; $("newLast").value=""; loadCfg(); };
+
+function load(t){ ({hist:loadHist, ecarts:loadEcarts, rot:loadRot, refs:loadRefs, cfg:loadCfg})[t]().catch(e => toast("Erreur : "+e.message)); }
+async function heartbeat(){
+  try { const i = await api("/api/info"); $("addr").textContent = "Adresse pour les smartphones : "+i.url; $("status").textContent="Serveur actif"; loadEcarts(); }
+  catch(e){ $("status").textContent="Serveur arrêté"; $("status").style.background="var(--kobg)"; $("status").style.color="var(--ko)"; }
+}
+heartbeat(); setInterval(heartbeat, 30000); loadHist();
+</script>
+</body>
+</html>

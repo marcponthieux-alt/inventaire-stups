@@ -1,0 +1,90 @@
+name: Compilation
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    name: Application Android (.apk)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.27.4'
+          cache: true
+      - name: Génération du projet Android
+        run: |
+          flutter create --platforms=android --org fr.officine --project-name inventaire_stups .
+          rm -rf test
+          python3 tool/patch_android.py .
+      - name: Clé de signature (stable d'une version à l'autre)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Clé de signature installée"
+          else
+            echo "::warning::Secret ANDROID_KEYSTORE_B64 absent : signature temporaire"
+          fi
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - name: Renommer
+        run: cp build/app/outputs/flutter-apk/app-release.apk ../InventaireStups.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: InventaireStups.apk
+
+  windows:
+    name: Serveur PC Windows (.exe)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyinstaller segno
+      - run: pyinstaller --onefile --console --name InventaireStups-Serveur --add-data "web;web" server.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: server/dist/InventaireStups-Serveur.exe
+
+  release:
+    name: Publication
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Version 1.0.${{ github.run_number }}
+          make_latest: true
+          body: |
+            **Smartphones Android** : téléchargez `InventaireStups.apk` depuis le téléphone, puis installez-le.
+            **PC (Windows)** : téléchargez `InventaireStups-Serveur.exe`, placez-le dans un dossier dédié et lancez-le.
+          files: |
+            InventaireStups.apk
+            InventaireStups-Serveur.exe

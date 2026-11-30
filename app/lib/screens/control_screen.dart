@@ -1,0 +1,226 @@
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+
+import '../db.dart';
+import '../models.dart';
+import '../sync.dart';
+import '../ui.dart';
+import 'pickers.dart';
+import 'session_screen.dart';
+import 'theo_screen.dart';
+
+/// Listes de contrôle : faibles rotations (non inventoriées depuis X jours) ou écarts en cours.
+class ControlScreen extends StatefulWidget {
+  final String kind; // SessionType.rotation ou SessionType.ecart
+  final Proposal? proposal;
+  const ControlScreen({super.key, required this.kind, this.proposal});
+
+  @override
+  State<ControlScreen> createState() => _ControlScreenState();
+}
+
+class _ControlScreenState extends State<ControlScreen> {
+  List<ControlEntry> _entries = [];
+  final Set<String> _selected = {};
+  int _days = Prefs.rotationDays;
+  bool _loading = true;
+  String _syncMsg = '';
+
+  bool get _isRot => widget.kind == SessionType.rotation;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    if (widget.proposal == null) {
+      SyncService.run().then((r) {
+        if (!mounted) return;
+        setState(() => _syncMsg = r.ok ? 'Données à jour avec le PC' : 'Hors connexion : données du ${_lastSync()}');
+        _load();
+      });
+    }
+  }
+
+  String _lastSync() {
+    final s = Prefs.lastSync;
+    return s.isEmpty ? 'téléphone' : fmtDateTime(s);
+  }
+
+  Future<void> _load() async {
+    final db = LocalDb.instance;
+    List<ControlEntry> list;
+    if (widget.proposal != null) {
+      list = [];
+      for (final cip in widget.proposal!.cips) {
+        final r = await db.refByCip(cip);
+        if (r != null) list.add(ControlEntry(ref: r));
+      }
+    } else {
+      list = _isRot ? await db.rotations(_days) : await db.openEcarts();
+    }
+    final extra = _entries.where((e) => !list.any((x) => x.ref.cip == e.ref.cip) && _selected.contains(e.ref.cip));
+    if (!mounted) return;
+    setState(() {
+      final firstLoad = _loading;
+      _entries = [...list, ...extra];
+      if (firstLoad) _selected.addAll(list.map((e) => e.ref.cip));
+      _selected.removeWhere((c) => !_entries.any((e) => e.ref.cip == c));
+      _loading = false;
+    });
+  }
+
+  Future<void> _changeDays(int d) async {
+    _days = d < 1 ? 1 : d;
+    await Prefs.setRotationDays(_days);
+    _selected.clear();
+    _loading = true;
+    await _load();
+  }
+
+  Future<void> _addRef() async {
+    final r = await pickRef(context);
+    if (r == null) return;
+    setState(() {
+      if (!_entries.any((e) => e.ref.cip == r.cip)) _entries.add(ControlEntry(ref: r));
+      _selected.add(r.cip);
+    });
+  }
+
+  Future<void> _next() async {
+    final items = _entries
+        .where((e) => _selected.contains(e.ref.cip))
+        .map((e) => SessionItem(cip: e.ref.cip, name: e.ref.name, unitsPerBox: e.ref.unitsPerBox))
+        .toList();
+    if (items.isEmpty) return toast(context, 'Sélectionnez au moins une référence');
+    final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => TheoScreen(items: items)));
+    if (ok != true || !mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SessionScreen(
+          sessionId: const Uuid().v4(),
+          type: widget.kind,
+          items: items,
+          proposalId: widget.proposal?.id,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.proposal != null
+        ? 'Liste proposée par le PC'
+        : _isRot
+            ? 'Faibles rotations'
+            : 'Écarts en cours';
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: SafeArea(
+        child: Column(children: [
+          Expanded(
+            child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+              if (_isRot && widget.proposal == null) ...[
+                CardBox(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  child: Row(children: [
+                    const Expanded(
+                      child: Text('Non inventoriées\ndepuis', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                    ),
+                    IconButton.outlined(onPressed: () => _changeDays(_days - 5), icon: const Icon(Icons.remove)),
+                    SizedBox(
+                      width: 64,
+                      child: Column(children: [
+                        Text('$_days', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+                        const Text('jours', style: TextStyle(fontSize: 12, color: C.muted)),
+                      ]),
+                    ),
+                    IconButton.outlined(onPressed: () => _changeDays(_days + 5), icon: const Icon(Icons.add)),
+                  ]),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (!_isRot && widget.proposal == null)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 10),
+                  child: Text('Une référence reste ici tant qu\'un nouvel inventaire CONFORME n\'a pas été fait.',
+                      style: TextStyle(color: C.muted)),
+                ),
+              if (_syncMsg.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(_syncMsg, style: const TextStyle(fontSize: 12, color: C.muted)),
+                ),
+              Text(
+                _loading ? 'Chargement…' : '${_selected.length} / ${_entries.length} référence(s) sélectionnée(s)',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              if (!_loading && _entries.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    _isRot ? 'Toutes les références ont été inventoriées récemment.' : 'Aucun écart en cours. Tout est conforme.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: C.muted),
+                  ),
+                ),
+              for (final e in _entries) _row(e),
+              const SizedBox(height: 6),
+              OutlinedButton.icon(onPressed: _addRef, icon: const Icon(Icons.add), label: const Text('Ajouter une référence')),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: FilledButton(
+              onPressed: _selected.isEmpty ? null : _next,
+              child: Text('Saisir les stocks théoriques (${_selected.length})'),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _row(ControlEntry e) {
+    final sel = _selected.contains(e.ref.cip);
+    String sub;
+    Widget chip;
+    final ec = e.ecart;
+    if (ec != null) {
+      final d = ec.diff ?? 0;
+      sub = 'Écart du ${fmtDate(ec.countedAt)} · ${ec.collaborator}\nthéo ${ec.theo} / compté ${ec.total}'
+          '${ec.comment.isNotEmpty ? ' · « ${ec.comment} »' : ''}';
+      chip = Chip2('${d > 0 ? '+' : ''}$d', C.koBg, C.ko);
+    } else if (e.lastDate != null) {
+      sub = 'Dernier : ${fmtDate(e.lastDate!)} · ${e.lastWho ?? ''}';
+      chip = Chip2('${e.ageDays} j', C.warnBg, C.warn);
+    } else if (widget.proposal != null) {
+      sub = 'CIP ${e.ref.cip}';
+      chip = const SizedBox.shrink();
+    } else {
+      sub = 'Jamais inventoriée';
+      chip = const Chip2('jamais', C.warnBg, C.warn);
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: CardBox(
+        padding: const EdgeInsets.fromLTRB(4, 6, 12, 6),
+        onTap: () => setState(() => sel ? _selected.remove(e.ref.cip) : _selected.add(e.ref.cip)),
+        child: Row(children: [
+          Checkbox(
+            value: sel,
+            onChanged: (v) => setState(() => v == true ? _selected.add(e.ref.cip) : _selected.remove(e.ref.cip)),
+          ),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(e.ref.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              Text(sub, style: const TextStyle(fontSize: 12, color: C.muted)),
+            ]),
+          ),
+          chip,
+        ]),
+      ),
+    );
+  }
+}
