@@ -48,6 +48,9 @@ print(s)
 # ML Kit : les modèles chinois/japonais/coréens/devanagari ne sont pas embarqués (alphabet latin seulement)
 rules = root / "android" / "app" / "proguard-rules.pro"
 rules.write_text(
+    "-keep class com.google.mlkit.** { *; }\n"
+    "-keep class com.google.android.gms.internal.mlkit_vision_** { *; }\n"
+    "-keep class com.google_mlkit_** { *; }\n"
     "-dontwarn com.google.mlkit.vision.text.chinese.**\n"
     "-dontwarn com.google.mlkit.vision.text.devanagari.**\n"
     "-dontwarn com.google.mlkit.vision.text.japanese.**\n"
@@ -63,8 +66,11 @@ for name in ("build.gradle.kts", "build.gradle"):
         t = g.read_text(encoding="utf-8")
         if "checkReleaseBuilds" not in t:
             if name.endswith(".kts"):
-                t += "\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n"
+                t += ("\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n"
+                      "    buildTypes {\n        getByName(\"release\") {\n"
+                      "            isMinifyEnabled = false\n            isShrinkResources = false\n        }\n    }\n}\n")
             else:
-                t += "\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n"
+                t += ("\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n"
+                      "    buildTypes {\n        release {\n            minifyEnabled false\n            shrinkResources false\n        }\n    }\n}\n")
             g.write_text(t, encoding="utf-8")
         break

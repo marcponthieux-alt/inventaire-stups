@@ -55,7 +55,7 @@ class _SheetScreenState extends State<SheetScreen> {
         if (out.isEmpty) _error = 'Aucun code CIP lu. Reprenez la photo bien à plat, sans ombre, en cadrant le tableau.';
       });
     } catch (e) {
-      setState(() => _error = 'Lecture impossible : $e');
+      setState(() => _error = 'Lecture impossible. Réessayez avec une photo nette, bien éclairée.\n(${e.toString().split('\n').first})');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
