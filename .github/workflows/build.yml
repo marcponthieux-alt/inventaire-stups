@@ -98,7 +98,7 @@ jobs:
             Invoke-RestMethod -Method Post -Uri "$base/api/sync" -Body $body2 -ContentType "application/json" | Out-Null
             $exp = Invoke-RestMethod -Method Post -Uri "$base/api/lgo/export" -Body '{"cips":["3400930233337"]}' -ContentType "application/json"
             $file = Invoke-WebRequest "$base/api/lgo/file/$($exp.id)" -UseBasicParsing
-            if (-not ([System.Text.Encoding]::ASCII.GetString($file.Content) -match "3400930233337;70")) { throw "Fichier LGO incorrect" }
+            if (-not ([System.Text.Encoding]::ASCII.GetString($file.Content) -match "3400930233337 00070  ACTISKENAN")) { throw "Fichier LGO incorrect" }
             $refused = $false
             try { Invoke-RestMethod -Method Post -Uri "$base/api/lgo/export" -Body '{"cips":["3400922301938"]}' -ContentType "application/json" | Out-Null } catch { $refused = $true }
             if (-not $refused) { throw "Ecart exporte sans confirmation" }

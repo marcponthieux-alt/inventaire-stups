@@ -46,3 +46,16 @@ Pour charger la liste complète : fichier CSV `CIP;Dénomination;Unités par bo�
 - `server/` : serveur Python (bibliothèque standard + `segno` pour le QR code).
 - `.github/workflows/build.yml` : compilation automatique de l'APK et de l'EXE à chaque modification, publiés dans Releases.
 - La signature Android stable provient du secret `ANDROID_KEYSTORE_B64`.
+
+## Export vers le LGO (LGPI)
+
+Onglet **Export LGO** du PC → « Générer le fichier d'import LGO » (comptages du jour même et de moins de 12 h ; écarts sur confirmation).
+Fichier `.txt` à positions fixes, conforme au format « AliceInventaireStup » déclaré dans LGPI (Saisie de l'inventaire › Format(s) du fichier à importer) :
+
+| Zone | Position | Taille |
+|---|---|---|
+| Code 1 (CIP13) | 1 | 13 |
+| Quantité (unités) | 15 | 5 |
+| Désignation | 22 | 40 |
+
+La date de génération du fichier devient la date de mise à jour LGO des références exportées.

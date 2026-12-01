@@ -368,7 +368,9 @@ def last_inventory(c):
 
 LGO_MAX_HOURS = 12
 LGO_DEFAULTS = {
-    "lgo_sep": ";",          # ";" "," "TAB" ou "FIXE"
+    "lgo_sep": "POSITIONS",  # "POSITIONS" (format LGPI), ";" "," "TAB" ou "FIXE"
+    # format « AliceInventaireStup » déclaré dans LGPI : colonne:position:taille
+    "lgo_layout": "cip13:1:13;quantite:15:5;designation:22:40",
     "lgo_columns": "cip13;quantite",
     "lgo_header": "0",
     "lgo_ext": "txt",
@@ -442,6 +444,23 @@ def build_lgo_file(rows, cfg, when):
             "date_inventaire": datetime.fromisoformat(r["counted_at"][:19]).strftime(cfg["lgo_date_format"]),
             "lot": r.get("lot") or "", "peremption": r.get("exp") or "",
         }[col]
+
+    if cfg["lgo_sep"] == "POSITIONS":
+        spec = []
+        for part in cfg["lgo_layout"].split(";"):
+            bits = part.strip().split(":")
+            if len(bits) == 3 and bits[0] in LGO_COLUMNS:
+                spec.append((bits[0], int(bits[1]), int(bits[2])))
+        out = []
+        for r in rows:
+            width = max(p + t - 1 for _, p, t in spec) if spec else 0
+            line = [" "] * width
+            for col, pos, size in spec:
+                v = val(r, col)
+                v = v.rjust(size, "0")[-size:] if col in ("quantite", "boites", "unites") else v[:size].ljust(size)
+                line[pos - 1:pos - 1 + size] = list(v)
+            out.append("".join(line).rstrip())
+        return ("\r\n".join(out) + "\r\n").encode(cfg["lgo_encoding"], errors="replace")
 
     lines = []
     if cfg["lgo_header"] == "1":

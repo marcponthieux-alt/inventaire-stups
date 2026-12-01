@@ -161,8 +161,9 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 </div>
 <div class="side card">
 <b>Format du fichier d'import LGO</b>
-<div class="f"><label for="sSep">Séparateur</label><select id="sSep"><option value=";">Point-virgule ( ; )</option><option value=",">Virgule ( , )</option><option value="TAB">Tabulation</option><option value="FIXE">Largeur fixe (sans séparateur)</option></select></div>
-<div class="f"><label for="sCols">Colonnes, dans l'ordre (séparées par ;)</label><input id="sCols"></div>
+<div class="f"><label for="sSep">Séparateur</label><select id="sSep"><option value="POSITIONS">Positions fixes (format LGPI)</option><option value=";">Point-virgule ( ; )</option><option value=",">Virgule ( , )</option><option value="TAB">Tabulation</option><option value="FIXE">Largeur fixe (sans séparateur)</option></select></div>
+<div class="f" id="sLayoutBox"><label for="sLayout">Positions (colonne:position:taille ; …)</label><input id="sLayout"></div>
+<div class="f" id="sColsBox"><label for="sCols">Colonnes, dans l'ordre (séparées par ;)</label><input id="sCols"></div>
 <div class="hint" id="sColsHelp"></div>
 <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="sHeader" style="height:auto"> Ligne d'en-tête</label>
 <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -171,7 +172,7 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <div class="f" style="flex:1 1 120px"><label for="sDate">Format de date</label><select id="sDate"><option value="%d/%m/%Y">JJ/MM/AAAA</option><option value="%d%m%Y">JJMMAAAA</option><option value="%Y-%m-%d">AAAA-MM-JJ</option><option value="%Y%m%d">AAAAMMJJ</option></select></div>
 </div>
 <button class="b p" id="sSave">Enregistrer le format</button>
-<div class="hint">Format provisoire, à ajuster d'après l'exemple fourni par l'éditeur du LGO.</div>
+<div class="hint">Par défaut : format « AliceInventaireStup » déclaré dans LGPI : CIP13 en position 1 (13 car.), quantité en unités en position 15 (5 car.), désignation en position 22 (40 car.), fichier .txt.</div>
 </div>
 <div class="side card">
 <b>Collaborateurs</b>
@@ -296,12 +297,14 @@ $("lgoGo").onclick = async () => {
 
 async function loadFmt(){
   const d = await api("/api/settings"); const s = d.settings;
-  $("sSep").value = s.lgo_sep; $("sCols").value = s.lgo_columns; $("sHeader").checked = s.lgo_header === "1";
+  $("sSep").value = s.lgo_sep; $("sCols").value = s.lgo_columns; $("sLayout").value = s.lgo_layout; toggleFmt(); $("sHeader").checked = s.lgo_header === "1";
   $("sExt").value = s.lgo_ext; $("sEnc").value = s.lgo_encoding; $("sDate").value = s.lgo_date_format;
   $("sColsHelp").innerHTML = "Colonnes possibles : " + Object.entries(d.columns).map(([k,v]) => `<b>${k}</b> (${esc(v)})`).join(", ");
 }
+function toggleFmt(){ const pos = $("sSep").value === "POSITIONS"; $("sLayoutBox").classList.toggle("hide", !pos); $("sColsBox").classList.toggle("hide", pos); }
+$("sSep").onchange = toggleFmt;
 $("sSave").onclick = async () => {
-  await api("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({lgo_sep:$("sSep").value, lgo_columns:$("sCols").value, lgo_header:$("sHeader").checked?"1":"0", lgo_ext:$("sExt").value, lgo_encoding:$("sEnc").value, lgo_date_format:$("sDate").value})});
+  await api("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({lgo_sep:$("sSep").value, lgo_layout:$("sLayout").value, lgo_columns:$("sCols").value, lgo_header:$("sHeader").checked?"1":"0", lgo_ext:$("sExt").value, lgo_encoding:$("sEnc").value, lgo_date_format:$("sDate").value})});
   toast("Format enregistré");
 };
 $("rotAll").onchange = (e) => document.querySelectorAll(".rotChk").forEach(x => x.checked = e.target.checked);
