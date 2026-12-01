@@ -613,7 +613,7 @@ def lgo_exports(c):
 
 # ---------------------------------------------------------------- PDF du LGO (dossier surveillé)
 
-PDF_MAX_MINUTES = {lgo_pdf.RECEPTIONNES: 60, lgo_pdf.INVENTAIRE: 30}
+PDF_MAX_MINUTES = {lgo_pdf.RECEPTIONNES: 30, lgo_pdf.INVENTAIRE: 30}
 PDF_LABEL = {lgo_pdf.RECEPTIONNES: "Stupéfiants réceptionnés", lgo_pdf.INVENTAIRE: "Inventaire"}
 
 
@@ -665,7 +665,7 @@ def pdf_rows(c, name):
 
 
 def find_stocks(c, kind):
-    """Stocks du PDF le plus récent du type demandé, s'il a été généré il y a moins de 60 (réceptionnés) ou 30 (inventaire) min."""
+    """Stocks du PDF le plus récent du type demandé, s'il a été généré il y a moins de 30 min."""
     files = [f for f in list_pdfs(c, days=2) if f["type"] == kind and not f["error"]]
     if not files:
         return {"found": False, "reason": "Aucun PDF « %s » dans le dossier du PC" % PDF_LABEL[kind]}

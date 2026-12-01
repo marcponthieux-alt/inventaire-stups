@@ -117,7 +117,7 @@ class SyncService {
 }
 
 /// Récupère auprès du PC les stocks lus dans le PDF du LGO le plus récent.
-/// type = RECEPTIONNES (moins de 60 min) ou INVENTAIRE (moins de 30 min).
+/// type = RECEPTIONNES ou INVENTAIRE (PDF généré il y a moins de 30 min).
 class StocksService {
   static Future<(StockSnapshot?, String)> fetch(String type) async {
     final base = Prefs.serverUrl;

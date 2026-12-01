@@ -237,7 +237,7 @@ class _ReceptionStartScreenState extends State<ReceptionStartScreen> with Stocks
                 loading: loadingStocks,
                 error: stocksError,
                 fetchLabel: 'Récupérer la liste des réceptionnés',
-                maxMinutes: 60,
+                maxMinutes: 30,
                 onFetch: () => fetchStocks('RECEPTIONNES'),
                 onPhoto: photoStocks,
               ),
