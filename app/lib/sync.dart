@@ -24,6 +24,8 @@ class Prefs {
   static String get device => _p.getString('device') ?? 'tel';
   static int get rotationDays => _p.getInt('rotDays') ?? 30;
   static Future<void> setRotationDays(int v) => _p.setInt('rotDays', v);
+  static bool get rotationLgo => _p.getBool('rotLgo') ?? false;
+  static Future<void> setRotationLgo(bool v) => _p.setBool('rotLgo', v);
   static String get lastSync => _p.getString('lastSync') ?? '';
   static Future<void> setLastSync(String v) => _p.setString('lastSync', v);
 

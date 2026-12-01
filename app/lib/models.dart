@@ -6,6 +6,7 @@ class Ref {
   final String form;
   final int unitsPerBox;
   final bool active;
+  final String? lgoDate; // dernière mise à jour du LGO (génération du fichier d'import)
 
   const Ref({
     required this.cip,
@@ -13,6 +14,7 @@ class Ref {
     this.form = '',
     this.unitsPerBox = 1,
     this.active = true,
+    this.lgoDate,
   });
 
   factory Ref.fromMap(Map<String, dynamic> m) => Ref(
@@ -21,6 +23,7 @@ class Ref {
         form: (m['form'] ?? '') as String,
         unitsPerBox: ((m['units_per_box'] ?? 1) as num).toInt(),
         active: ((m['active'] ?? 1) as num).toInt() == 1,
+        lgoDate: m['lgo_date'] as String?,
       );
 
   Map<String, dynamic> toMap() => {
@@ -29,6 +32,7 @@ class Ref {
         'form': form,
         'units_per_box': unitsPerBox,
         'active': active ? 1 : 0,
+        'lgo_date': lgoDate,
       };
 }
 
@@ -196,8 +200,9 @@ class ControlEntry {
   final String? lastWho;
   final int? ageDays;
   final CountRecord? ecart;
+  final String? aliceDate;
 
-  ControlEntry({required this.ref, this.lastDate, this.lastWho, this.ageDays, this.ecart});
+  ControlEntry({required this.ref, this.lastDate, this.lastWho, this.ageDays, this.ecart, this.aliceDate});
 }
 
 class Proposal {

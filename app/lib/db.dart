@@ -18,15 +18,18 @@ class LocalDb {
 
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), 'inventaire.db');
-    return openDatabase(path, version: 2, onUpgrade: (d, oldV, newV) async {
+    return openDatabase(path, version: 3, onUpgrade: (d, oldV, newV) async {
       if (oldV < 2) {
         await d.execute('ALTER TABLE sessions ADD COLUMN topo TEXT');
         await d.execute('ALTER TABLE sessions ADD COLUMN finished_at TEXT');
         await d.execute('ALTER TABLE sessions ADD COLUMN synced INTEGER DEFAULT 0');
       }
+      if (oldV < 3) {
+        await d.execute('ALTER TABLE refs ADD COLUMN lgo_date TEXT');
+      }
     }, onCreate: (d, v) async {
       await d.execute('''CREATE TABLE refs(cip TEXT PRIMARY KEY, name TEXT, form TEXT,
-          units_per_box INTEGER, active INTEGER, dirty INTEGER DEFAULT 0)''');
+          units_per_box INTEGER, active INTEGER, dirty INTEGER DEFAULT 0, lgo_date TEXT)''');
       await d.execute('''CREATE TABLE counts(id TEXT PRIMARY KEY, session_id TEXT, session_type TEXT,
           counted_at TEXT, collaborator TEXT, cip TEXT, name TEXT, units_per_box INTEGER, theo INTEGER,
           boxes INTEGER, units INTEGER, total INTEGER, result TEXT, lot TEXT, exp TEXT, serial TEXT,
@@ -167,21 +170,28 @@ class LocalDb {
   }
 
   /// Références non inventoriées depuis [days] jours (ou jamais).
-  Future<List<ControlEntry>> rotations(int days) async {
+  /// [lgo] = true : selon la date de mise à jour du LGO ; sinon selon AliceInventaireStup.
+  Future<List<ControlEntry>> rotations(int days, {bool lgo = false}) async {
     final by = await _countsByCip();
     final now = DateTime.now();
     final out = <ControlEntry>[];
     for (final r in await refs()) {
       final list = by[r.cip];
-      if (list == null || list.isEmpty) {
-        out.add(ControlEntry(ref: r));
+      final last = (list == null || list.isEmpty) ? null : list.last;
+      final refDate = lgo ? r.lgoDate : last?.countedAt;
+      if (refDate == null || refDate.isEmpty) {
+        out.add(ControlEntry(ref: r, aliceDate: last?.countedAt));
         continue;
       }
-      final last = list.last;
-      final dt = DateTime.tryParse(last.countedAt) ?? now;
+      final dt = DateTime.tryParse(refDate) ?? now;
       final age = now.difference(dt).inDays;
       if (age >= days) {
-        out.add(ControlEntry(ref: r, lastDate: last.countedAt, lastWho: last.collaborator, ageDays: age));
+        out.add(ControlEntry(
+            ref: r,
+            lastDate: refDate,
+            lastWho: lgo ? null : last?.collaborator,
+            ageDays: age,
+            aliceDate: last?.countedAt));
       }
     }
     out.sort((a, b) => (b.ageDays ?? 1 << 30).compareTo(a.ageDays ?? 1 << 30));

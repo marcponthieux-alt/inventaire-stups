@@ -93,6 +93,15 @@ jobs:
             if (@($ec).Count -ne 1) { throw "Ecarts en cours incorrects" }
             $se = Invoke-RestMethod "$base/api/sessions"
             if (@($se).Count -ne 1) { throw "Topos absents" }
+            $now = Get-Date -Format "yyyy-MM-ddTHH:mm:ss"
+            $body2 = '{"counts":[{"id":"ci_2","session_id":"ci2","session_type":"RECEPTION","counted_at":"' + $now + '","collaborator":"Test Ci.","cip":"3400930233337","name":"ACTISKENAN","units_per_box":14,"theo":70,"boxes":5,"units":0,"total":70,"result":"CONFORME","comment":"","off_list":0}]}'
+            Invoke-RestMethod -Method Post -Uri "$base/api/sync" -Body $body2 -ContentType "application/json" | Out-Null
+            $exp = Invoke-RestMethod -Method Post -Uri "$base/api/lgo/export" -Body '{"cips":["3400930233337"]}' -ContentType "application/json"
+            $file = Invoke-WebRequest "$base/api/lgo/file/$($exp.id)" -UseBasicParsing
+            if (-not ([System.Text.Encoding]::ASCII.GetString($file.Content) -match "3400930233337;70")) { throw "Fichier LGO incorrect" }
+            $refused = $false
+            try { Invoke-RestMethod -Method Post -Uri "$base/api/lgo/export" -Body '{"cips":["3400922301938"]}' -ContentType "application/json" | Out-Null } catch { $refused = $true }
+            if (-not $refused) { throw "Ecart exporte sans confirmation" }
             $csv = Invoke-WebRequest "$base/api/export.csv" -UseBasicParsing
             if ($csv.StatusCode -ne 200) { throw "Export CSV en erreur" }
             if (-not (Test-Path "dist\donnees\inventaire.sqlite")) { throw "Base de donnees non creee" }

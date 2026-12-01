@@ -61,6 +61,7 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <button data-t="topos">Topos d'inventaire</button>
 <button data-t="ecarts">Écarts en cours <span class="badge hide" id="nbEcarts"></span></button>
 <button data-t="rot">Faibles rotations</button>
+<button data-t="lgo">Export LGO <span class="badge hide" id="nbLgo" style="background:var(--pri)"></span></button>
 <button data-t="refs">Références</button>
 <button data-t="cfg">Réglages</button>
 </nav></div>
@@ -103,13 +104,30 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 
 <section id="t-rot" class="hide">
 <div class="grid">
-<div class="main card tbl"><table><thead><tr><th><input type="checkbox" id="rotAll" checked aria-label="Tout sélectionner"></th><th>Référence</th><th>CIP</th><th>Dernier inventaire</th><th>Par</th><th>Ancienneté</th></tr></thead><tbody id="rotBody"></tbody></table></div>
+<div class="main card tbl"><table><thead><tr><th><input type="checkbox" id="rotAll" checked aria-label="Tout sélectionner"></th><th>Référence</th><th>CIP</th><th>Dernier inv. AliceInventaireStup</th><th>Dernière MAJ LGO</th><th>Ancienneté</th></tr></thead><tbody id="rotBody"></tbody></table></div>
 <div class="side card noprint">
 <b>Liste de contrôle</b>
-<div style="display:flex;align-items:center;gap:8px">Non inventoriées depuis <input id="rotDays" type="number" value="30" min="1" style="width:70px;text-align:center"> jours</div>
+<div class="f"><label for="rotBasis">Critère</label><select id="rotBasis"><option value="alice">Non inventoriées dans AliceInventaireStup</option><option value="lgo">Non inventoriées dans le LGO</option></select></div>
+<div style="display:flex;align-items:center;gap:8px">depuis <input id="rotDays" type="number" value="30" min="1" style="width:70px;text-align:center"> jours</div>
 <button class="b" onclick="window.print()">Imprimer la liste</button>
 <button class="b p" id="rotProp">Proposer cet inventaire aux smartphones</button>
 <div class="hint">La liste apparaîtra sur le téléphone du prochain collaborateur synchronisé.</div>
+</div>
+</div>
+</section>
+
+<section id="t-lgo" class="hide">
+<div class="grid">
+<div class="main">
+<div class="card tbl"><table><thead><tr><th><input type="checkbox" id="lgoAll" aria-label="Tout sélectionner"></th><th>Référence</th><th>Compté le</th><th>Par</th><th>Quantité</th><th>Résultat</th><th>Dernière MAJ LGO</th><th>Export</th></tr></thead><tbody id="lgoBody"></tbody></table></div>
+<h3 style="margin:22px 0 8px;font-size:16px">Fichiers déjà générés</h3>
+<div id="lgoHist"></div>
+</div>
+<div class="side card noprint">
+<b>Mise à jour de l'inventaire LGO</b>
+<div class="hint">Dernier comptage de chaque référence pas encore transmis au LGO. Seuls les comptages <b>du jour même et de moins de <span id="lgoMax">12</span> h</b> peuvent être exportés ; au-delà, refaites l'inventaire.</div>
+<button class="b p" id="lgoGo">Générer le fichier d'import LGO</button>
+<div class="hint">La génération du fichier vaut mise à jour du LGO : la date de mise à jour LGO des références exportées devient celle de la génération. Importez ensuite le fichier dans le LGO (Saisie d'inventaire › F2 Détail › Import fichier).</div>
 </div>
 </div>
 </section>
@@ -140,6 +158,20 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <div style="font-size:22px;font-weight:800" id="cfgUrl"></div>
 <img id="qr" src="/qr.svg" alt="QR code de l'adresse du serveur" style="width:220px;height:220px">
 <div class="hint">Les téléphones doivent être connectés au Wi-Fi de l'officine. Si Windows demande une autorisation du pare-feu, acceptez pour les « réseaux privés ».</div>
+</div>
+<div class="side card">
+<b>Format du fichier d'import LGO</b>
+<div class="f"><label for="sSep">Séparateur</label><select id="sSep"><option value=";">Point-virgule ( ; )</option><option value=",">Virgule ( , )</option><option value="TAB">Tabulation</option><option value="FIXE">Largeur fixe (sans séparateur)</option></select></div>
+<div class="f"><label for="sCols">Colonnes, dans l'ordre (séparées par ;)</label><input id="sCols"></div>
+<div class="hint" id="sColsHelp"></div>
+<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="sHeader" style="height:auto"> Ligne d'en-tête</label>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<div class="f" style="flex:1 1 90px"><label for="sExt">Extension</label><input id="sExt"></div>
+<div class="f" style="flex:1 1 120px"><label for="sEnc">Encodage</label><select id="sEnc"><option value="cp1252">Windows (ANSI)</option><option value="utf-8">UTF-8</option></select></div>
+<div class="f" style="flex:1 1 120px"><label for="sDate">Format de date</label><select id="sDate"><option value="%d/%m/%Y">JJ/MM/AAAA</option><option value="%d%m%Y">JJMMAAAA</option><option value="%Y-%m-%d">AAAA-MM-JJ</option><option value="%Y%m%d">AAAAMMJJ</option></select></div>
+</div>
+<button class="b p" id="sSave">Enregistrer le format</button>
+<div class="hint">Format provisoire, à ajuster d'après l'exemple fourni par l'éditeur du LGO.</div>
 </div>
 <div class="side card">
 <b>Collaborateurs</b>
@@ -213,13 +245,65 @@ $("ecAll").onchange = (e) => document.querySelectorAll(".ecChk").forEach(x => x.
 $("ecProp").onclick = () => propose("ECART", ".ecChk");
 
 async function loadRot(){
-  const rows = await api("/api/rotations?days="+($("rotDays").value||30));
+  const rows = await api("/api/rotations?days="+($("rotDays").value||30)+"&basis="+$("rotBasis").value);
   $("rotBody").innerHTML = rows.length ? rows.map(r => `<tr><td><input type="checkbox" class="rotChk" value="${r.cip}" checked aria-label="Sélectionner"></td>
-    <td><b>${esc(r.name)}</b></td><td>${r.cip}</td><td>${r.last_date? fmtDate(r.last_date).slice(0,10):"Jamais"}</td><td>${esc(r.last_who||"—")}</td>
+    <td><b>${esc(r.name)}</b></td><td>${r.cip}</td><td>${r.alice_date? fmtDate(r.alice_date).slice(0,10):"Jamais"}</td><td>${r.lgo_date? fmtDate(r.lgo_date).slice(0,10):"Jamais"}</td>
     <td><span class="chip age">${r.age_days==null?"jamais":r.age_days+" j"}</span></td></tr>`).join("")
     : `<tr><td colspan="6" class="empty">Toutes les références ont été inventoriées récemment.</td></tr>`;
 }
-$("rotDays").oninput = loadRot;
+$("rotDays").oninput = loadRot; $("rotBasis").onchange = loadRot;
+
+const lgoLabel = {ok:'<span class="chip CONFORME">PRÊT</span>', ecart:'<span class="chip ECART">ÉCART · À CONFIRMER</span>', trop_ancien:'<span class="chip SANSTHEO">INTERDIT · HORS DÉLAI</span>'};
+let lgoRows = [];
+async function loadLgo(){
+  const d = await api("/api/lgo/pending"); lgoRows = d.rows; $("lgoMax").textContent = d.max_hours;
+  const ready = lgoRows.filter(r => r.status !== "trop_ancien").length;
+  const nb = $("nbLgo"); nb.textContent = ready; nb.classList.toggle("hide", !ready);
+  if ($("t-lgo").classList.contains("hide")) return;
+  $("lgoBody").innerHTML = lgoRows.length ? lgoRows.map(r => `<tr${r.status==="trop_ancien"?' style="opacity:.6"':''}>
+    <td>${r.status==="trop_ancien" ? "" : `<input type="checkbox" class="lgoChk" value="${r.cip}" ${r.status==="ok"?"checked":""} aria-label="Sélectionner">`}</td>
+    <td><b>${esc(r.name)}</b><div class="hint">${r.cip}</div></td><td style="white-space:nowrap">${fmtDate(r.counted_at)}<div class="hint">il y a ${r.age_hours} h</div></td><td>${esc(r.collaborator)}</td>
+    <td class="n"><b>${r.total}</b> u<div class="hint">${decomp(r.total, r.units_per_box).split("= ")[1]||""}</div></td>
+    <td><span class="chip ${r.result}">${resLabel[r.result]||r.result}</span>${r.result==="ECART"?` <b style="color:var(--ko)">${r.total-r.theo>0?"+":""}${r.total-r.theo}</b>`:""}</td>
+    <td>${r.lgo_date? fmtDate(r.lgo_date):"Jamais"}</td><td>${lgoLabel[r.status]}</td></tr>`).join("")
+    : '<tr><td colspan="8" class="empty">Tous les inventaires ont été transmis au LGO.</td></tr>';
+  const ex = await api("/api/lgo/exports");
+  $("lgoHist").innerHTML = ex.length ? ex.map(e => `<details class="card"><summary><b>${fmtDate(e.created_at)}</b><span>${e.n} réf.</span>${e.ecarts?`<span class="chip ECART">${e.ecarts} écart(s)</span>`:""}<span class="hint">${esc(e.filename)}</span></summary>
+    <div class="hint" style="margin-top:8px">${e.lines.map(l => `${esc(l.name||l.cip)} : ${l.total} u (${resLabel[l.result]||l.result}, compté le ${fmtDate(l.counted_at)})`).join("<br>")}</div>
+    <a class="b" style="display:inline-flex;align-items:center;margin-top:8px;text-decoration:none" href="/api/lgo/file/${e.id}">Retélécharger le fichier</a></details>`).join("")
+    : '<div class="hint">Aucun fichier généré pour l\'instant.</div>';
+}
+$("lgoAll").onchange = (e) => document.querySelectorAll(".lgoChk").forEach(x => x.checked = e.target.checked);
+$("lgoGo").onclick = async () => {
+  const cips = [...document.querySelectorAll(".lgoChk")].filter(x => x.checked).map(x => x.value);
+  if (!cips.length) return toast("Aucune référence sélectionnée");
+  const ecarts = lgoRows.filter(r => cips.includes(r.cip) && r.status === "ecart");
+  let confirmEcarts = false;
+  if (ecarts.length) {
+    confirmEcarts = confirm("ATTENTION : " + ecarts.length + " référence(s) en ÉCART vont être exportées.\nLe stock du LGO sera aligné sur le stock compté :\n\n" +
+      ecarts.map(r => "• " + r.name + " : compté " + r.total + " / théorique " + r.theo + " (" + (r.total - r.theo > 0 ? "+" : "") + (r.total - r.theo) + ")").join("\n") +
+      "\n\nConfirmez-vous l'export de ces écarts ?");
+    if (!confirmEcarts) return;
+  }
+  if (!confirm("Générer le fichier pour " + cips.length + " référence(s) ?\nCette action vaut mise à jour de l'inventaire dans le LGO : pensez à importer le fichier jusqu'au bout.")) return;
+  try {
+    const r = await api("/api/lgo/export", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({cips, confirm_ecarts: confirmEcarts})});
+    location.href = "/api/lgo/file/" + r.id;
+    toast("Fichier généré : " + r.n + " référence(s)");
+    setTimeout(loadLgo, 800);
+  } catch(e){ toast("Refusé : " + e.message); loadLgo(); }
+};
+
+async function loadFmt(){
+  const d = await api("/api/settings"); const s = d.settings;
+  $("sSep").value = s.lgo_sep; $("sCols").value = s.lgo_columns; $("sHeader").checked = s.lgo_header === "1";
+  $("sExt").value = s.lgo_ext; $("sEnc").value = s.lgo_encoding; $("sDate").value = s.lgo_date_format;
+  $("sColsHelp").innerHTML = "Colonnes possibles : " + Object.entries(d.columns).map(([k,v]) => `<b>${k}</b> (${esc(v)})`).join(", ");
+}
+$("sSave").onclick = async () => {
+  await api("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({lgo_sep:$("sSep").value, lgo_columns:$("sCols").value, lgo_header:$("sHeader").checked?"1":"0", lgo_ext:$("sExt").value, lgo_encoding:$("sEnc").value, lgo_date_format:$("sDate").value})});
+  toast("Format enregistré");
+};
 $("rotAll").onchange = (e) => document.querySelectorAll(".rotChk").forEach(x => x.checked = e.target.checked);
 $("rotProp").onclick = () => propose("ROTATION", ".rotChk");
 
@@ -258,9 +342,9 @@ async function loadCfg(){
 window.delCollab = async (n) => { await api("/api/collaborators/"+n,{method:"DELETE"}); loadCfg(); };
 $("addCollab").onclick = async () => { const f=$("newFirst").value.trim(); if(!f) return; await api("/api/collaborators",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({first:f,last:$("newLast").value})}); $("newFirst").value=""; $("newLast").value=""; loadCfg(); };
 
-function load(t){ ({hist:()=>{loadLast(); return loadHist();}, topos:loadTopos, ecarts:loadEcarts, rot:loadRot, refs:loadRefs, cfg:loadCfg})[t]().catch(e => toast("Erreur : "+e.message)); }
+function load(t){ ({hist:()=>{loadLast(); return loadHist();}, topos:loadTopos, ecarts:loadEcarts, rot:loadRot, lgo:loadLgo, refs:loadRefs, cfg:()=>{loadFmt(); return loadCfg();}})[t]().catch(e => toast("Erreur : "+e.message)); }
 async function heartbeat(){
-  try { const i = await api("/api/info"); $("brand").innerHTML = (i.brand||[]).map(w=>`<span>${esc(w)}</span>`).join(""); $("brand").title = "v"+i.version; $("addr").textContent = "Adresse pour les smartphones : "+i.url; $("status").textContent="Serveur actif"; loadEcarts(); }
+  try { const i = await api("/api/info"); $("brand").innerHTML = (i.brand||[]).map(w=>`<span>${esc(w)}</span>`).join(""); $("brand").title = "v"+i.version; $("addr").textContent = "Adresse pour les smartphones : "+i.url; $("status").textContent="Serveur actif"; loadEcarts(); loadLgo(); }
   catch(e){ $("status").textContent="Serveur arrêté"; $("status").style.background="var(--kobg)"; $("status").style.color="var(--ko)"; }
 }
 heartbeat(); setInterval(heartbeat, 30000); loadLast(); loadHist();

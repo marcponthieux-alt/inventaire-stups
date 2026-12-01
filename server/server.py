@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
 PORT = int(os.environ.get("INVENTAIRE_PORT", "8765"))
 
@@ -109,6 +109,13 @@ def init_db():
                 finished_at TEXT, topo TEXT, device TEXT, received_at TEXT);
             CREATE TABLE IF NOT EXISTS proposals (
                 id TEXT PRIMARY KEY, kind TEXT, cips TEXT, created_at TEXT, consumed_at TEXT);
+            CREATE TABLE IF NOT EXISTS lgo_exports (
+                id TEXT PRIMARY KEY, created_at TEXT, n INTEGER, ecarts INTEGER,
+                filename TEXT, content BLOB, operator TEXT);
+            CREATE TABLE IF NOT EXISTS lgo_lines (
+                export_id TEXT, cip TEXT, count_id TEXT, counted_at TEXT, total INTEGER, result TEXT);
+            CREATE INDEX IF NOT EXISTS lgo_lines_cip ON lgo_lines(cip);
+            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
             """
         )
         if c.execute("SELECT COUNT(*) FROM refs").fetchone()[0] == 0:
@@ -131,9 +138,16 @@ def daily_backup():
 
 # ---------------------------------------------------------------- logique métier
 
+def lgo_dates(c):
+    """Date de dernière mise à jour LGO (= date de génération du fichier d'import) par CIP."""
+    return {r[0]: r[1] for r in c.execute(
+        "SELECT l.cip, MAX(e.created_at) FROM lgo_lines l JOIN lgo_exports e ON e.id = l.export_id GROUP BY l.cip")}
+
+
 def all_refs(c, include_inactive=False):
     q = "SELECT * FROM refs" + ("" if include_inactive else " WHERE active=1") + " ORDER BY name"
-    return [dict(r) for r in c.execute(q)]
+    dates = lgo_dates(c)
+    return [dict(r, lgo_date=dates.get(r["cip"])) for r in c.execute(q)]
 
 
 def counts_by_cip(c):
@@ -163,15 +177,18 @@ def open_ecarts(c):
     return out
 
 
-def rotations(c, days):
+def rotations(c, days, basis="alice"):
+    """basis = "alice" : date du dernier inventaire AliceInventaireStup ;
+    basis = "lgo" : date de la dernière mise à jour du LGO (génération du fichier d'import)."""
     limit = datetime.now() - timedelta(days=days)
     by = counts_by_cip(c)
     out = []
     for ref in all_refs(c):
         lst = by.get(ref["cip"], [])
         last = lst[-1] if lst else None
-        if last:
-            dt = datetime.fromisoformat(last["counted_at"][:19])
+        ref_date = ref["lgo_date"] if basis == "lgo" else (last["counted_at"] if last else None)
+        if ref_date:
+            dt = datetime.fromisoformat(ref_date[:19])
             if dt > limit:
                 continue
             age = (datetime.now() - dt).days
@@ -179,8 +196,10 @@ def rotations(c, days):
             age = None
         out.append({
             "cip": ref["cip"], "name": ref["name"], "units_per_box": ref["units_per_box"],
-            "last_date": last["counted_at"] if last else None,
-            "last_who": last["collaborator"] if last else None,
+            "last_date": ref_date,
+            "last_who": (last["collaborator"] if last else None) if basis != "lgo" else None,
+            "alice_date": last["counted_at"] if last else None,
+            "lgo_date": ref["lgo_date"],
             "age_days": age,
         })
     out.sort(key=lambda x: -1 if x["age_days"] is None else -x["age_days"])
@@ -345,6 +364,136 @@ def last_inventory(c):
     return dict(r) if r else None
 
 
+# ---------------------------------------------------------------- export vers le LGO
+
+LGO_MAX_HOURS = 12
+LGO_DEFAULTS = {
+    "lgo_sep": ";",          # ";" "," "TAB" ou "FIXE"
+    "lgo_columns": "cip13;quantite",
+    "lgo_header": "0",
+    "lgo_ext": "txt",
+    "lgo_encoding": "cp1252",
+    "lgo_date_format": "%d/%m/%Y",
+}
+LGO_COLUMNS = {
+    "cip13": "CIP13", "cip7": "CIP7", "quantite": "Quantité (unités)", "boites": "Boîtes pleines",
+    "unites": "Unités boîte entamée", "designation": "Désignation", "date": "Date de mise à jour LGO",
+    "date_inventaire": "Date de l'inventaire", "lot": "Lot", "peremption": "Péremption",
+}
+
+
+def get_settings(c):
+    out = dict(LGO_DEFAULTS)
+    for k, v in c.execute("SELECT key, value FROM settings"):
+        out[k] = v
+    return out
+
+
+def save_settings(c, data):
+    for k in LGO_DEFAULTS:
+        if k in data and data[k] is not None:
+            c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)", (k, str(data[k])))
+
+
+def lgo_status(cnt, now=None):
+    """'ok', 'ecart' (export avec confirmation) ou 'trop_ancien' (interdit : pas le jour même ou > 12 h)."""
+    now = now or datetime.now()
+    dt = datetime.fromisoformat(cnt["counted_at"][:19])
+    if dt.date() != now.date() or now - dt > timedelta(hours=LGO_MAX_HOURS) or dt > now + timedelta(minutes=5):
+        return "trop_ancien"
+    return "ecart" if cnt["result"] == "ECART" else "ok"
+
+
+def lgo_pending(c):
+    """Dernier comptage de chaque référence, pas encore transmis au LGO."""
+    last_sent = {r[0]: r[1] for r in c.execute("SELECT cip, MAX(counted_at) FROM lgo_lines GROUP BY cip")}
+    dates = lgo_dates(c)
+    out = []
+    for cip, lst in counts_by_cip(c).items():
+        last = lst[-1]
+        if last_sent.get(cip) and last["counted_at"] <= last_sent[cip]:
+            continue
+        last["status"] = lgo_status(last)
+        last["lgo_date"] = dates.get(cip)
+        last["age_hours"] = round((datetime.now() - datetime.fromisoformat(last["counted_at"][:19])).total_seconds() / 3600, 1)
+        out.append(last)
+    order = {"ok": 0, "ecart": 1, "trop_ancien": 2}
+    out.sort(key=lambda x: (order[x["status"]], x["name"]))
+    return out
+
+
+def _cip7(cip13):
+    return cip13[5:12] if len(cip13) == 13 and cip13.startswith("34009") else ""
+
+
+def build_lgo_file(rows, cfg, when):
+    cols = [x.strip() for x in cfg["lgo_columns"].replace(",", ";").split(";") if x.strip() in LGO_COLUMNS]
+    sep = {"TAB": "\t", "FIXE": ""}.get(cfg["lgo_sep"], cfg["lgo_sep"])
+    widths = {"cip13": 13, "cip7": 7, "quantite": 6, "boites": 5, "unites": 5, "designation": 40,
+              "date": 10, "date_inventaire": 10, "lot": 20, "peremption": 7}
+
+    def val(r, col):
+        upb = r["units_per_box"] or 1
+        return {
+            "cip13": r["cip"], "cip7": _cip7(r["cip"]), "quantite": str(r["total"]),
+            "boites": str(r["total"] // upb), "unites": str(r["total"] % upb),
+            "designation": (r["name"] or "").replace(sep or ";", " ") if sep else (r["name"] or ""),
+            "date": when.strftime(cfg["lgo_date_format"]),
+            "date_inventaire": datetime.fromisoformat(r["counted_at"][:19]).strftime(cfg["lgo_date_format"]),
+            "lot": r.get("lot") or "", "peremption": r.get("exp") or "",
+        }[col]
+
+    lines = []
+    if cfg["lgo_header"] == "1":
+        lines.append((sep or " ").join(LGO_COLUMNS[col] for col in cols))
+    for r in rows:
+        if sep:
+            lines.append(sep.join(val(r, col) for col in cols))
+        else:  # largeur fixe
+            parts = []
+            for col in cols:
+                v = val(r, col)
+                w = widths[col]
+                parts.append(v.rjust(w, "0") if col in ("quantite", "boites", "unites") else v[:w].ljust(w))
+            lines.append("".join(parts))
+    return ("\r\n".join(lines) + "\r\n").encode(cfg["lgo_encoding"], errors="replace")
+
+
+def lgo_export(c, cips, confirm_ecarts, operator=""):
+    pending = {p["cip"]: p for p in lgo_pending(c)}
+    chosen = [pending[x] for x in cips if x in pending]
+    if not chosen:
+        raise ValueError("Aucune référence à exporter")
+    refused = [p["name"] for p in chosen if p["status"] == "trop_ancien"]
+    if refused:
+        raise ValueError("Export interdit (inventaire pas du jour même ou de plus de %d h) : %s"
+                         % (LGO_MAX_HOURS, ", ".join(refused)))
+    ecarts = [p for p in chosen if p["status"] == "ecart"]
+    if ecarts and not confirm_ecarts:
+        raise ValueError("Confirmation requise pour les écarts : " + ", ".join(p["name"] for p in ecarts))
+    cfg = get_settings(c)
+    when = datetime.now()
+    eid = "LGO" + when.strftime("%Y%m%d-%H%M%S")
+    filename = "import_inventaire_stup_%s.%s" % (when.strftime("%Y%m%d_%H%M"), cfg["lgo_ext"].lstrip("."))
+    content = build_lgo_file(chosen, cfg, when)
+    c.execute("INSERT INTO lgo_exports(id, created_at, n, ecarts, filename, content, operator) VALUES(?,?,?,?,?,?,?)",
+              (eid, when.strftime("%Y-%m-%dT%H:%M:%S"), len(chosen), len(ecarts), filename, content, operator))
+    c.executemany("INSERT INTO lgo_lines(export_id, cip, count_id, counted_at, total, result) VALUES(?,?,?,?,?,?)",
+                  [(eid, p["cip"], p["id"], p["counted_at"], p["total"], p["result"]) for p in chosen])
+    return {"id": eid, "filename": filename, "n": len(chosen)}
+
+
+def lgo_exports(c):
+    out = []
+    for e in c.execute("SELECT id, created_at, n, ecarts, filename, operator FROM lgo_exports ORDER BY created_at DESC LIMIT 200"):
+        d = dict(e)
+        d["lines"] = [dict(r) for r in c.execute(
+            "SELECT l.cip, l.total, l.result, l.counted_at, r.name FROM lgo_lines l LEFT JOIN refs r ON r.cip = l.cip "
+            "WHERE l.export_id = ? ORDER BY r.name", (e["id"],))]
+        out.append(d)
+    return out
+
+
 def import_csv(text):
     """CSV (séparateur ; ou ,) : cip;denomination;unites_par_boite[;forme]"""
     sample = text[:2000]
@@ -464,7 +613,20 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, open_ecarts(c))
                 if u.path == "/api/rotations":
                     days = int((qs.get("days") or ["30"])[0])
-                    return self._send(200, rotations(c, days))
+                    basis = (qs.get("basis") or ["alice"])[0]
+                    return self._send(200, rotations(c, days, basis))
+                if u.path == "/api/lgo/pending":
+                    return self._send(200, {"max_hours": LGO_MAX_HOURS, "rows": lgo_pending(c)})
+                if u.path == "/api/lgo/exports":
+                    return self._send(200, lgo_exports(c))
+                if u.path.startswith("/api/lgo/file/"):
+                    row = c.execute("SELECT filename, content FROM lgo_exports WHERE id=?", (u.path.rsplit("/", 1)[1],)).fetchone()
+                    if not row:
+                        return self._send(404, {"error": "fichier introuvable"})
+                    return self._send(200, bytes(row["content"]), "application/octet-stream",
+                                      {"Content-Disposition": 'attachment; filename="%s"' % row["filename"]})
+                if u.path == "/api/settings":
+                    return self._send(200, {"settings": get_settings(c), "columns": LGO_COLUMNS})
                 if u.path == "/api/references":
                     return self._send(200, all_refs(c, True))
                 if u.path == "/api/collaborators":
@@ -505,6 +667,15 @@ class Handler(BaseHTTPRequestHandler):
                 if name:
                     with _lock, db() as c:
                         c.execute("INSERT OR IGNORE INTO collaborators(name) VALUES(?)", (name,))
+                return self._send(200, {"ok": True})
+            if u.path == "/api/lgo/export":
+                body = self._json()
+                with _lock, db() as c:
+                    res = lgo_export(c, body.get("cips", []), bool(body.get("confirm_ecarts")), body.get("operator", ""))
+                return self._send(200, res)
+            if u.path == "/api/settings":
+                with _lock, db() as c:
+                    save_settings(c, self._json())
                 return self._send(200, {"ok": True})
             if u.path == "/api/proposals":
                 p = self._json()

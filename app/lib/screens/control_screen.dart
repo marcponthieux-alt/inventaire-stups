@@ -23,6 +23,7 @@ class _ControlScreenState extends State<ControlScreen> {
   List<ControlEntry> _entries = [];
   final Set<String> _selected = {};
   int _days = Prefs.rotationDays;
+  bool _lgo = Prefs.rotationLgo;
   bool _loading = true;
   String _syncMsg = '';
 
@@ -56,7 +57,7 @@ class _ControlScreenState extends State<ControlScreen> {
         if (r != null) list.add(ControlEntry(ref: r));
       }
     } else {
-      list = _isRot ? await db.rotations(_days) : await db.openEcarts();
+      list = _isRot ? await db.rotations(_days, lgo: _lgo) : await db.openEcarts();
     }
     final extra = _entries.where((e) => !list.any((x) => x.ref.cip == e.ref.cip) && _selected.contains(e.ref.cip));
     if (!mounted) return;
@@ -121,11 +122,28 @@ class _ControlScreenState extends State<ControlScreen> {
           Expanded(
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
               if (_isRot && widget.proposal == null) ...[
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('AliceInventaireStup')),
+                    ButtonSegment(value: true, label: Text('LGO')),
+                  ],
+                  selected: {_lgo},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (v) async {
+                    _lgo = v.first;
+                    await Prefs.setRotationLgo(_lgo);
+                    _selected.clear();
+                    _loading = true;
+                    await _load();
+                  },
+                ),
+                const SizedBox(height: 8),
                 CardBox(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   child: Row(children: [
-                    const Expanded(
-                      child: Text('Non inventoriées\ndepuis', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                    Expanded(
+                      child: Text(_lgo ? 'Pas de MAJ LGO\ndepuis' : 'Non inventoriées\ndepuis',
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                     ),
                     IconButton.outlined(onPressed: () => _changeDays(_days - 5), icon: const Icon(Icons.remove)),
                     SizedBox(
@@ -193,13 +211,15 @@ class _ControlScreenState extends State<ControlScreen> {
           '${ec.comment.isNotEmpty ? ' · « ${ec.comment} »' : ''}';
       chip = Chip2('${d > 0 ? '+' : ''}$d', C.koBg, C.ko);
     } else if (e.lastDate != null) {
-      sub = 'Dernier : ${fmtDate(e.lastDate!)} · ${e.lastWho ?? ''}';
+      sub = _lgo
+          ? 'MAJ LGO : ${fmtDate(e.lastDate!)}${e.aliceDate != null ? ' · inv. Alice : ${fmtDate(e.aliceDate!)}' : ''}'
+          : 'Dernier : ${fmtDate(e.lastDate!)} · ${e.lastWho ?? ''}';
       chip = Chip2('${e.ageDays} j', C.warnBg, C.warn);
     } else if (widget.proposal != null) {
       sub = 'CIP ${e.ref.cip}';
       chip = const SizedBox.shrink();
     } else {
-      sub = 'Jamais inventoriée';
+      sub = _lgo ? 'Jamais mise à jour dans le LGO' : 'Jamais inventoriée';
       chip = const Chip2('jamais', C.warnBg, C.warn);
     }
     return Padding(
