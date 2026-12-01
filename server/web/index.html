@@ -62,6 +62,8 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <button data-t="ecarts">Écarts en cours <span class="badge hide" id="nbEcarts"></span></button>
 <button data-t="rot">Faibles rotations</button>
 <button data-t="lgo">Export LGO <span class="badge hide" id="nbLgo" style="background:var(--pri)"></span></button>
+<button data-t="pdf">PDF du LGO</button>
+<button data-t="bons">Bons de livraison</button>
 <button data-t="refs">Références</button>
 <button data-t="cfg">Réglages</button>
 </nav></div>
@@ -75,7 +77,7 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <div class="f"><label for="days">Période</label><select id="days"><option value="30">30 derniers jours</option><option value="90" selected>90 derniers jours</option><option value="365">12 mois</option><option value="">Tout</option></select></div>
 <div class="f"><label for="hDate">Date précise</label><input type="date" id="hDate"></div>
 <div class="f"><label for="res">Résultat</label><select id="res"><option value="">Tous</option><option value="CONFORME">Conforme</option><option value="ECART">Écart</option><option value="SANSTHEO">Sans théo</option></select></div>
-<div class="f"><label for="typ">Type</label><select id="typ"><option value="">Tous</option><option value="RECEPTION">Réception</option><option value="ROTATION">Faible rotation</option><option value="ECART">Contrôle d'écart</option></select></div>
+<div class="f"><label for="typ">Type</label><select id="typ"><option value="">Tous</option><option value="RECEPTION">Réception</option><option value="ROTATION">Faible rotation</option><option value="ECART">Contrôle d'écart</option><option value="LIBRE">Inventaire libre</option></select></div>
 <button class="b" id="csv">Exporter CSV</button>
 </div>
 <div class="card tbl"><table><thead><tr><th>Date</th><th>Type</th><th>Référence</th><th>Théo</th><th>Compté</th><th>Détail</th><th>Résultat</th><th>Collaborateur</th><th>Lot · Exp</th><th>Commentaire</th></tr></thead><tbody id="histBody"></tbody></table></div>
@@ -119,17 +121,51 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <section id="t-lgo" class="hide">
 <div class="grid">
 <div class="main">
-<div class="card tbl"><table><thead><tr><th><input type="checkbox" id="lgoAll" aria-label="Tout sélectionner"></th><th>Référence</th><th>Compté le</th><th>Par</th><th>Quantité</th><th>Résultat</th><th>Dernière MAJ LGO</th><th>Export</th></tr></thead><tbody id="lgoBody"></tbody></table></div>
-<h3 style="margin:22px 0 8px;font-size:16px">Fichiers déjà générés</h3>
+<h3 style="margin:0 0 8px;font-size:16px">1 · Stocks CONFORMES</h3>
+<div class="card tbl"><table><thead><tr><th><input type="checkbox" id="lgoAllC" checked aria-label="Tout sélectionner"></th><th>Référence</th><th>Inventaire terminé</th><th>Par</th><th>Quantité</th><th>Dernière MAJ LGO</th></tr></thead><tbody id="lgoBodyC"></tbody></table></div>
+<button class="b p" id="lgoGoC" style="margin-top:10px">Générer le fichier des stocks CONFORMES</button>
+<h3 style="margin:24px 0 8px;font-size:16px">2 · Stocks en ÉCART ou SANS stock théorique</h3>
+<div class="card tbl"><table><thead><tr><th><input type="checkbox" id="lgoAllE" aria-label="Tout sélectionner"></th><th>Référence</th><th>Inventaire terminé</th><th>Par</th><th>Quantité</th><th>Résultat</th><th>Dernière MAJ LGO</th></tr></thead><tbody id="lgoBodyE"></tbody></table></div>
+<button class="b" id="lgoGoE" style="margin-top:10px;border-color:var(--ko);color:var(--ko)">Générer le fichier ÉCARTS / SANS THÉO (avec confirmation)</button>
+<h3 style="margin:24px 0 8px;font-size:16px">Non exportables</h3>
+<div class="card tbl"><table><thead><tr><th>Référence</th><th>Compté le</th><th>Par</th><th>Résultat</th><th>Motif</th></tr></thead><tbody id="lgoBodyX"></tbody></table></div>
+<h3 style="margin:24px 0 8px;font-size:16px">Fichiers déjà générés</h3>
 <div id="lgoHist"></div>
 </div>
 <div class="side card noprint">
 <b>Mise à jour de l'inventaire LGO</b>
-<div class="hint">Dernier comptage de chaque référence pas encore transmis au LGO. Seuls les comptages <b>du jour même et de moins de <span id="lgoMax">12</span> h</b> peuvent être exportés ; au-delà, refaites l'inventaire.</div>
-<button class="b p" id="lgoGo">Générer le fichier d'import LGO</button>
-<div class="hint">La génération du fichier vaut mise à jour du LGO : la date de mise à jour LGO des références exportées devient celle de la génération. Importez ensuite le fichier dans le LGO (Saisie d'inventaire › F2 Détail › Import fichier).</div>
+<div class="hint">Seuls les inventaires <b>terminés depuis moins de <span id="lgoMax">30</span> minutes</b> peuvent être exportés. Au-delà, refaites l'inventaire.</div>
+<div class="hint">Deux fichiers séparés : les stocks conformes d'un côté, les écarts et les références sans stock théorique de l'autre (confirmation obligatoire).</div>
+<div class="hint">La génération d'un fichier vaut mise à jour du LGO : la date de mise à jour LGO des références exportées devient celle de la génération. Importez ensuite le fichier dans le LGO (Saisie de l'inventaire › F2 Détail › Import fichier, format AliceInventaireStup).</div>
 </div>
 </div>
+</section>
+
+<section id="t-pdf" class="hide">
+<div class="grid">
+<div class="main">
+<div class="card" id="dropZone" style="padding:26px;text-align:center;border:2px dashed #98A2B3;cursor:pointer">
+<b>Déposez ici les PDF du LGO</b><div class="hint">« Stupéfiants réceptionnés » ou « Inventaire valorisé » — ou cliquez pour choisir</div>
+<input type="file" id="pdfFile" accept=".pdf,application/pdf" multiple class="hide">
+</div>
+<h3 style="margin:22px 0 8px;font-size:16px">PDF des 7 derniers jours</h3>
+<div class="card tbl"><table><thead><tr><th>Fichier</th><th>Type</th><th>Généré par le LGO</th><th>Produits lus</th><th>Utilisable par le smartphone</th><th></th></tr></thead><tbody id="pdfBody"></tbody></table></div>
+<div id="pdfDetail" style="margin-top:14px"></div>
+</div>
+<div class="side card noprint">
+<b>Dossier surveillé</b>
+<div class="hint">Dans le LGO, enregistrez les PDF (« Enregistrer sous ») dans ce dossier. Le smartphone y récupère les stocks :</div>
+<code id="pdfFolder" style="word-break:break-all;font-size:13px"></code>
+<div class="hint">• « Stupéfiants réceptionnés » : utilisable <b>60 min</b> après sa génération par le LGO.<br>• « Inventaire » : utilisable <b>30 min</b>.</div>
+<div class="f"><label for="pdfDirIn">Changer de dossier (chemin complet)</label><input id="pdfDirIn" placeholder="ex. C:\AliceInventaireStup\PDF_LGO"></div>
+<button class="b" id="pdfDirSave">Enregistrer le dossier</button>
+</div>
+</div>
+</section>
+
+<section id="t-bons" class="hide">
+<div class="bar"><div class="hint">Photos des bons de livraison du grossiste prises avec le smartphone, avec ou sans inventaire associé.</div></div>
+<div id="bonsList" style="display:flex;flex-wrap:wrap;gap:14px"></div>
 </section>
 
 <section id="t-refs" class="hide">
@@ -188,7 +224,7 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtDate = (s) => s ? s.slice(8,10) + "/" + s.slice(5,7) + "/" + s.slice(0,4) + " " + s.slice(11,16) : "—";
-const typeLabel = {RECEPTION:"Réception", ROTATION:"Faible rotation", ECART:"Contrôle d'écart"};
+const typeLabel = {RECEPTION:"Réception", ROTATION:"Faible rotation", ECART:"Contrôle d'écart", LIBRE:"Inventaire libre"};
 const resLabel = {CONFORME:"CONFORME", ECART:"ECART", SANSTHEO:"SANS THÉO"};
 let refsCache = [];
 function toast(t){ const m=$("msg"); m.textContent=t; m.classList.remove("hide"); setTimeout(()=>m.classList.add("hide"),2500); }
@@ -214,6 +250,7 @@ async function loadTopos(){
     <b>${fmtDate(r.date)}</b><span>${typeLabel[r.type]||esc(r.type)}</span><span>${esc(r.collaborator)}</span>
     <span class="hint">${r.n} réf.</span>${r.ecarts? `<span class="chip ECART">${r.ecarts} ECART</span>`:'<span class="chip CONFORME">CONFORME</span>'}</summary>
     <div class="topo" id="topo${i}">${esc(r.topo)}</div>
+    ${(r.photos||[]).map(p => `<a href="/api/photos/${p}.jpg" target="_blank"><img src="/api/photos/${p}.jpg" alt="Bon de livraison" style="height:120px;margin:8px 8px 0 0;border:1px solid var(--line);border-radius:6px"></a>`).join("")}
     <button class="b" style="margin-top:8px" onclick="copyTopo(${i})">Copier le topo</button></details>`).join("")
     : '<div class="card empty">Aucun inventaire trouvé.</div>';
 }
@@ -254,46 +291,96 @@ async function loadRot(){
 }
 $("rotDays").oninput = loadRot; $("rotBasis").onchange = loadRot;
 
-const lgoLabel = {ok:'<span class="chip CONFORME">PRÊT</span>', ecart:'<span class="chip ECART">ÉCART · À CONFIRMER</span>', trop_ancien:'<span class="chip SANSTHEO">INTERDIT · HORS DÉLAI</span>'};
+const motif = {en_cours:"Inventaire non terminé", trop_ancien:"Terminé depuis plus de 30 min : refaire l'inventaire"};
 let lgoRows = [];
+const fin = (r) => r.finished_at ? `${fmtDate(r.finished_at)}<div class="hint">il y a ${r.age_minutes} min</div>` : "—";
+const qty = (r) => `<b>${r.total}</b> u<div class="hint">${decomp(r.total, r.units_per_box).split("= ")[1]||""}</div>`;
 async function loadLgo(){
-  const d = await api("/api/lgo/pending"); lgoRows = d.rows; $("lgoMax").textContent = d.max_hours;
-  const ready = lgoRows.filter(r => r.status !== "trop_ancien").length;
+  const d = await api("/api/lgo/pending"); lgoRows = d.rows; $("lgoMax").textContent = d.max_minutes;
+  const ready = lgoRows.filter(r => ["conforme","ecart","sanstheo"].includes(r.status)).length;
   const nb = $("nbLgo"); nb.textContent = ready; nb.classList.toggle("hide", !ready);
   if ($("t-lgo").classList.contains("hide")) return;
-  $("lgoBody").innerHTML = lgoRows.length ? lgoRows.map(r => `<tr${r.status==="trop_ancien"?' style="opacity:.6"':''}>
-    <td>${r.status==="trop_ancien" ? "" : `<input type="checkbox" class="lgoChk" value="${r.cip}" ${r.status==="ok"?"checked":""} aria-label="Sélectionner">`}</td>
-    <td><b>${esc(r.name)}</b><div class="hint">${r.cip}</div></td><td style="white-space:nowrap">${fmtDate(r.counted_at)}<div class="hint">il y a ${r.age_hours} h</div></td><td>${esc(r.collaborator)}</td>
-    <td class="n"><b>${r.total}</b> u<div class="hint">${decomp(r.total, r.units_per_box).split("= ")[1]||""}</div></td>
-    <td><span class="chip ${r.result}">${resLabel[r.result]||r.result}</span>${r.result==="ECART"?` <b style="color:var(--ko)">${r.total-r.theo>0?"+":""}${r.total-r.theo}</b>`:""}</td>
-    <td>${r.lgo_date? fmtDate(r.lgo_date):"Jamais"}</td><td>${lgoLabel[r.status]}</td></tr>`).join("")
-    : '<tr><td colspan="8" class="empty">Tous les inventaires ont été transmis au LGO.</td></tr>';
+  const C = lgoRows.filter(r => r.status === "conforme"), E = lgoRows.filter(r => r.status === "ecart" || r.status === "sanstheo"), X = lgoRows.filter(r => motif[r.status]);
+  $("lgoBodyC").innerHTML = C.length ? C.map(r => `<tr><td><input type="checkbox" class="lgoChkC" value="${r.cip}" checked aria-label="Sélectionner"></td>
+    <td><b>${esc(r.name)}</b><div class="hint">${r.cip}</div></td><td style="white-space:nowrap">${fin(r)}</td><td>${esc(r.collaborator)}</td><td class="n">${qty(r)}</td><td>${r.lgo_date? fmtDate(r.lgo_date):"Jamais"}</td></tr>`).join("")
+    : '<tr><td colspan="6" class="empty">Aucun stock conforme à exporter.</td></tr>';
+  $("lgoBodyE").innerHTML = E.length ? E.map(r => `<tr><td><input type="checkbox" class="lgoChkE" value="${r.cip}" aria-label="Sélectionner"></td>
+    <td><b>${esc(r.name)}</b><div class="hint">${r.cip}</div></td><td style="white-space:nowrap">${fin(r)}</td><td>${esc(r.collaborator)}</td><td class="n">${qty(r)}</td>
+    <td><span class="chip ${r.result}">${resLabel[r.result]||r.result}</span>${r.result==="ECART"?` <b style="color:var(--ko)">${r.total-r.theo>0?"+":""}${r.total-r.theo}</b>`:""}</td><td>${r.lgo_date? fmtDate(r.lgo_date):"Jamais"}</td></tr>`).join("")
+    : '<tr><td colspan="7" class="empty">Aucun écart ni stock sans théorique à exporter.</td></tr>';
+  $("lgoBodyX").innerHTML = X.length ? X.map(r => `<tr style="opacity:.75"><td><b>${esc(r.name)}</b></td><td>${fmtDate(r.counted_at)}</td><td>${esc(r.collaborator)}</td><td><span class="chip ${r.result}">${resLabel[r.result]||r.result}</span></td><td>${motif[r.status]}</td></tr>`).join("")
+    : '<tr><td colspan="5" class="empty">—</td></tr>';
   const ex = await api("/api/lgo/exports");
-  $("lgoHist").innerHTML = ex.length ? ex.map(e => `<details class="card"><summary><b>${fmtDate(e.created_at)}</b><span>${e.n} réf.</span>${e.ecarts?`<span class="chip ECART">${e.ecarts} écart(s)</span>`:""}<span class="hint">${esc(e.filename)}</span></summary>
+  $("lgoHist").innerHTML = ex.length ? ex.map(e => `<details class="card"><summary><b>${fmtDate(e.created_at)}</b>${e.kind==="ECARTS"?'<span class="chip ECART">ÉCARTS / SANS THÉO</span>':'<span class="chip CONFORME">CONFORMES</span>'}<span>${e.n} réf.</span><span class="hint">${esc(e.filename)}</span></summary>
     <div class="hint" style="margin-top:8px">${e.lines.map(l => `${esc(l.name||l.cip)} : ${l.total} u (${resLabel[l.result]||l.result}, compté le ${fmtDate(l.counted_at)})`).join("<br>")}</div>
     <a class="b" style="display:inline-flex;align-items:center;margin-top:8px;text-decoration:none" href="/api/lgo/file/${e.id}">Retélécharger le fichier</a></details>`).join("")
     : '<div class="hint">Aucun fichier généré pour l\'instant.</div>';
 }
-$("lgoAll").onchange = (e) => document.querySelectorAll(".lgoChk").forEach(x => x.checked = e.target.checked);
-$("lgoGo").onclick = async () => {
-  const cips = [...document.querySelectorAll(".lgoChk")].filter(x => x.checked).map(x => x.value);
+$("lgoAllC").onchange = (e) => document.querySelectorAll(".lgoChkC").forEach(x => x.checked = e.target.checked);
+$("lgoAllE").onchange = (e) => document.querySelectorAll(".lgoChkE").forEach(x => x.checked = e.target.checked);
+async function lgoGenerate(kind){
+  const cips = [...document.querySelectorAll(kind==="CONFORMES" ? ".lgoChkC" : ".lgoChkE")].filter(x => x.checked).map(x => x.value);
   if (!cips.length) return toast("Aucune référence sélectionnée");
-  const ecarts = lgoRows.filter(r => cips.includes(r.cip) && r.status === "ecart");
   let confirmEcarts = false;
-  if (ecarts.length) {
-    confirmEcarts = confirm("ATTENTION : " + ecarts.length + " référence(s) en ÉCART vont être exportées.\nLe stock du LGO sera aligné sur le stock compté :\n\n" +
-      ecarts.map(r => "• " + r.name + " : compté " + r.total + " / théorique " + r.theo + " (" + (r.total - r.theo > 0 ? "+" : "") + (r.total - r.theo) + ")").join("\n") +
-      "\n\nConfirmez-vous l'export de ces écarts ?");
+  if (kind === "ECARTS") {
+    const rows = lgoRows.filter(r => cips.includes(r.cip));
+    confirmEcarts = confirm("ATTENTION : " + rows.length + " référence(s) en ÉCART ou SANS stock théorique.\nLe stock du LGO sera remplacé par le stock compté :\n\n" +
+      rows.map(r => "• " + r.name + " : compté " + r.total + (r.theo==null ? " (pas de stock théorique)" : " / théorique " + r.theo + " (" + (r.total - r.theo > 0 ? "+" : "") + (r.total - r.theo) + ")")).join("\n") +
+      "\n\nConfirmez-vous l'export de ces stocks ?");
     if (!confirmEcarts) return;
   }
-  if (!confirm("Générer le fichier pour " + cips.length + " référence(s) ?\nCette action vaut mise à jour de l'inventaire dans le LGO : pensez à importer le fichier jusqu'au bout.")) return;
+  if (!confirm("Générer le fichier " + (kind==="CONFORMES" ? "des stocks CONFORMES" : "ÉCARTS / SANS THÉO") + " pour " + cips.length + " référence(s) ?\nCette action vaut mise à jour de l'inventaire dans le LGO : pensez à importer le fichier jusqu'au bout.")) return;
   try {
-    const r = await api("/api/lgo/export", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({cips, confirm_ecarts: confirmEcarts})});
+    const r = await api("/api/lgo/export", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({kind, cips, confirm_ecarts: confirmEcarts})});
     location.href = "/api/lgo/file/" + r.id;
     toast("Fichier généré : " + r.n + " référence(s)");
     setTimeout(loadLgo, 800);
   } catch(e){ toast("Refusé : " + e.message); loadLgo(); }
+}
+$("lgoGoC").onclick = () => lgoGenerate("CONFORMES");
+$("lgoGoE").onclick = () => lgoGenerate("ECARTS");
+
+async function loadPdf(){
+  const d = await api("/api/pdfs"); $("pdfFolder").textContent = d.folder;
+  $("pdfBody").innerHTML = d.files.length ? d.files.map(f => `<tr><td>${esc(f.file)}</td><td>${f.type? esc(f.label) : '<span class="chip ECART">NON RECONNU</span>'}</td>
+    <td style="white-space:nowrap">${fmtDate(f.generated_at)}${f.stamp_found?"":' <span class="hint">(date du fichier)</span>'}<div class="hint">il y a ${f.age_minutes} min</div></td>
+    <td class="n">${f.n}${f.error?`<div class="hint" style="color:var(--ko)">${esc(f.error)}</div>`:""}</td>
+    <td>${f.usable? `<span class="chip CONFORME">OUI · encore ${f.max_minutes - f.age_minutes} min</span>` : '<span class="chip SANSTHEO">NON</span>'}</td>
+    <td><button class="b" onclick="showPdf('${encodeURIComponent(f.file)}')">Voir</button></td></tr>`).join("")
+    : '<tr><td colspan="6" class="empty">Aucun PDF dans le dossier.</td></tr>';
+}
+window.showPdf = async (f) => {
+  const d = await api("/api/pdfs/" + f);
+  $("pdfDetail").innerHTML = `<div class="card tbl"><table><thead><tr><th>CIP</th><th>Référence</th><th>Stock (unités)</th>${d.type==="RECEPTIONNES"?"<th>Reçu</th>":""}</tr></thead><tbody>` +
+    d.rows.map(r => `<tr><td>${r.cip}</td><td>${r.known? esc(r.name) : `<span style="color:var(--warn)">${esc(r.name||"Inconnue")} (hors liste)</span>`}</td><td class="n"><b>${r.stock}</b><div class="hint">${decomp(r.stock, r.units_per_box).split("= ")[1]||""}</div></td>${d.type==="RECEPTIONNES"?`<td class="n">${r.received??"—"}</td>`:""}</tr>`).join("") + "</tbody></table></div>";
+  $("pdfDetail").scrollIntoView({behavior:"smooth"});
 };
+async function uploadPdfs(files){
+  for (const f of files) {
+    try { const r = await api("/api/pdf?name=" + encodeURIComponent(f.name), {method:"POST", body: f});
+      toast(`${r.file} : ${r.label||"?"} · ${r.n||0} produit(s)`); }
+    catch(e){ toast(f.name + " : " + e.message); }
+  }
+  loadPdf();
+}
+$("dropZone").onclick = () => $("pdfFile").click();
+$("pdfFile").onchange = (e) => { uploadPdfs([...e.target.files]); e.target.value = ""; };
+$("dropZone").ondragover = (e) => { e.preventDefault(); $("dropZone").style.background = "#E0EEF7"; };
+$("dropZone").ondragleave = () => { $("dropZone").style.background = ""; };
+$("dropZone").ondrop = (e) => { e.preventDefault(); $("dropZone").style.background = ""; uploadPdfs([...e.dataTransfer.files].filter(f => f.name.toLowerCase().endsWith(".pdf"))); };
+$("pdfDirSave").onclick = async () => {
+  await api("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({pdf_dir: $("pdfDirIn").value.trim()})});
+  toast("Dossier enregistré"); $("pdfDirIn").value = ""; loadPdf();
+};
+
+async function loadBons(){
+  const list = await api("/api/photos");
+  $("bonsList").innerHTML = list.length ? list.map(p => `<div class="card" style="padding:10px;width:220px">
+    <a href="/api/photos/${p.filename}" target="_blank"><img src="/api/photos/${p.filename}" alt="Bon de livraison" style="width:100%;height:150px;object-fit:cover;border-radius:6px"></a>
+    <div style="font-weight:700;margin-top:6px">${fmtDate(p.taken_at)}</div><div class="hint">${esc(p.collaborator)}</div>
+    <div class="hint">${p.session_id ? (typeLabel[p.session_type]||"Inventaire") + (p.session_date? " du " + fmtDate(p.session_date).slice(0,10) : "") : "Sans inventaire associé"}</div></div>`).join("")
+    : '<div class="card empty" style="width:100%">Aucun bon de livraison archivé.</div>';
+}
 
 async function loadFmt(){
   const d = await api("/api/settings"); const s = d.settings;
@@ -345,7 +432,7 @@ async function loadCfg(){
 window.delCollab = async (n) => { await api("/api/collaborators/"+n,{method:"DELETE"}); loadCfg(); };
 $("addCollab").onclick = async () => { const f=$("newFirst").value.trim(); if(!f) return; await api("/api/collaborators",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({first:f,last:$("newLast").value})}); $("newFirst").value=""; $("newLast").value=""; loadCfg(); };
 
-function load(t){ ({hist:()=>{loadLast(); return loadHist();}, topos:loadTopos, ecarts:loadEcarts, rot:loadRot, lgo:loadLgo, refs:loadRefs, cfg:()=>{loadFmt(); return loadCfg();}})[t]().catch(e => toast("Erreur : "+e.message)); }
+function load(t){ ({hist:()=>{loadLast(); return loadHist();}, topos:loadTopos, ecarts:loadEcarts, rot:loadRot, lgo:loadLgo, pdf:loadPdf, bons:loadBons, refs:loadRefs, cfg:()=>{loadFmt(); return loadCfg();}})[t]().catch(e => toast("Erreur : "+e.message)); }
 async function heartbeat(){
   try { const i = await api("/api/info"); $("brand").innerHTML = (i.brand||[]).map(w=>`<span>${esc(w)}</span>`).join(""); $("brand").title = "v"+i.version; $("addr").textContent = "Adresse pour les smartphones : "+i.url; $("status").textContent="Serveur actif"; loadEcarts(); loadLgo(); }
   catch(e){ $("status").textContent="Serveur arrêté"; $("status").style.background="var(--kobg)"; $("status").style.color="var(--ko)"; }

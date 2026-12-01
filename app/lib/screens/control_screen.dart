@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:uuid/uuid.dart';
 
 import '../db.dart';
 import '../models.dart';
 import '../sync.dart';
 import '../ui.dart';
 import 'pickers.dart';
-import 'session_screen.dart';
+import 'start_screens.dart';
 import 'theo_screen.dart';
 
 /// Listes de contrôle : faibles rotations (non inventoriées depuis X jours) ou écarts en cours.
@@ -19,7 +18,7 @@ class ControlScreen extends StatefulWidget {
   State<ControlScreen> createState() => _ControlScreenState();
 }
 
-class _ControlScreenState extends State<ControlScreen> {
+class _ControlScreenState extends State<ControlScreen> with StocksFetcher {
   List<ControlEntry> _entries = [];
   final Set<String> _selected = {};
   int _days = Prefs.rotationDays;
@@ -33,6 +32,7 @@ class _ControlScreenState extends State<ControlScreen> {
   void initState() {
     super.initState();
     _load();
+    fetchStocks('INVENTAIRE');
     if (widget.proposal == null) {
       SyncService.run().then((r) {
         if (!mounted) return;
@@ -93,20 +93,20 @@ class _ControlScreenState extends State<ControlScreen> {
         .map((e) => SessionItem(cip: e.ref.cip, name: e.ref.name, unitsPerBox: e.ref.unitsPerBox))
         .toList();
     if (items.isEmpty) return toast(context, 'Sélectionnez au moins une référence');
-    final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => TheoScreen(items: items)));
-    if (ok != true || !mounted) return;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => SessionScreen(
-          sessionId: const Uuid().v4(),
-          type: widget.kind,
-          items: items,
-          proposalId: widget.proposal?.id,
-        ),
-      ),
-    );
+    // stocks théoriques repris des stocks récupérés (PDF du LGO / photo) ; saisie manuelle seulement pour les manquants
+    final stocks = snapshot?.stocks ?? {};
+    for (final it in items) {
+      it.theo = stocks[it.cip];
+    }
+    final missing = items.where((i) => i.theo == null).toList();
+    if (missing.isNotEmpty) {
+      final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => TheoScreen(items: missing)));
+      if (ok != true || !mounted) return;
+    }
+    if (!mounted) return;
+    await launchSession(context, type: widget.kind, items: items, snapshot: snapshot, proposalId: widget.proposal?.id);
   }
+
 
   @override
   Widget build(BuildContext context) {
@@ -121,6 +121,16 @@ class _ControlScreenState extends State<ControlScreen> {
         child: Column(children: [
           Expanded(
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+              StocksCard(
+                snapshot: snapshot,
+                loading: loadingStocks,
+                error: stocksError,
+                fetchLabel: 'Récupérer les stocks du LGO',
+                maxMinutes: 30,
+                onFetch: () => fetchStocks('INVENTAIRE'),
+                onPhoto: photoStocks,
+              ),
+              const SizedBox(height: 12),
               if (_isRot && widget.proposal == null) ...[
                 SegmentedButton<bool>(
                   segments: const [
@@ -192,7 +202,9 @@ class _ControlScreenState extends State<ControlScreen> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: FilledButton(
               onPressed: _selected.isEmpty ? null : _next,
-              child: Text('Saisir les stocks théoriques (${_selected.length})'),
+              child: Text(snapshot != null
+                  ? 'Démarrer l\'inventaire (${_selected.length})'
+                  : 'Saisir les stocks théoriques (${_selected.length})'),
             ),
           ),
         ]),

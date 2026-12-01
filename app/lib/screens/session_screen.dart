@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -10,6 +12,10 @@ import '../sync.dart';
 import '../ui.dart';
 import 'count_screen.dart';
 import 'pickers.dart';
+import 'start_screens.dart';
+
+/// Durée maximale d'une séance d'inventaire.
+const sessionMaxMinutes = 60;
 
 /// Une séance d'inventaire (réception, faibles rotations ou contrôle des écarts).
 class SessionScreen extends StatefulWidget {
@@ -17,8 +23,20 @@ class SessionScreen extends StatefulWidget {
   final String type;
   final List<SessionItem> items;
   final String? proposalId;
+  final String startedAt;
+  final Map<String, int>? stocks; // stocks théoriques récupérés (PDF du LGO ou photo)
+  final String? stocksLabel;
 
-  const SessionScreen({super.key, required this.sessionId, required this.type, required this.items, this.proposalId});
+  const SessionScreen({
+    super.key,
+    required this.sessionId,
+    required this.type,
+    required this.items,
+    required this.startedAt,
+    this.proposalId,
+    this.stocks,
+    this.stocksLabel,
+  });
 
   @override
   State<SessionScreen> createState() => _SessionScreenState();
@@ -27,13 +45,66 @@ class SessionScreen extends StatefulWidget {
 class _SessionScreenState extends State<SessionScreen> {
   late List<SessionItem> _items;
   Map<String, CountRecord> _counts = {};
+  late final DateTime _deadline;
+  Timer? _timer;
+  Duration _left = const Duration(minutes: sessionMaxMinutes);
+  bool _closing = false;
+  int _photos = 0;
 
   @override
   void initState() {
     super.initState();
     _items = widget.items;
+    _deadline = (DateTime.tryParse(widget.startedAt) ?? DateTime.now()).add(const Duration(minutes: sessionMaxMinutes));
     _persist();
     _reload();
+    _tick();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _tick() {
+    final left = _deadline.difference(DateTime.now());
+    if (left <= Duration.zero) {
+      _timer?.cancel();
+      _autoClose();
+      return;
+    }
+    if (mounted) setState(() => _left = left);
+  }
+
+  /// Au bout de 60 minutes, l'inventaire est clos automatiquement.
+  Future<void> _autoClose() async {
+    if (_closing) return;
+    _closing = true;
+    await _reload();
+    if (_counts.isEmpty) {
+      await LocalDb.instance.deleteSession(widget.sessionId);
+      if (!mounted) return;
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      toast(context, 'Inventaire clos automatiquement (60 min) : aucune référence comptée.');
+      return;
+    }
+    await LocalDb.instance.finishSession(widget.sessionId);
+    if (widget.proposalId != null) await LocalDb.instance.markProposalUsed(widget.proposalId!);
+    if (!mounted) return;
+    final missing = _items.where((i) => !_counts.containsKey(i.cip)).map((m) => m.name).toList();
+    final nav = Navigator.of(context);
+    nav.popUntil((r) => r.isFirst);
+    nav.push(MaterialPageRoute(
+      builder: (_) => SummaryScreen(sessionId: widget.sessionId, type: widget.type, missing: missing, autoClosed: true),
+    ));
+  }
+
+  String get _leftText {
+    final m = _left.inMinutes;
+    final sec = _left.inSeconds % 60;
+    return '${m.toString().padLeft(2, '0')}:${sec.toString().padLeft(2, '0')}';
   }
 
   Future<void> _persist() => LocalDb.instance
@@ -41,7 +112,13 @@ class _SessionScreenState extends State<SessionScreen> {
 
   Future<void> _reload() async {
     final list = await LocalDb.instance.countsForSession(widget.sessionId);
-    if (mounted) setState(() => _counts = {for (final c in list) c.cip: c});
+    final photos = await LocalDb.instance.photoCount(widget.sessionId);
+    if (mounted) {
+      setState(() {
+        _counts = {for (final c in list) c.cip: c};
+        _photos = photos;
+      });
+    }
   }
 
   Future<void> _count(SessionItem item, {BoxCode? code}) async {
@@ -54,6 +131,7 @@ class _SessionScreenState extends State<SessionScreen> {
           item: item,
           code: code,
           existing: _counts[item.cip],
+          deadline: _deadline,
         ),
       ),
     );
@@ -76,8 +154,20 @@ class _SessionScreenState extends State<SessionScreen> {
     if (a == null || !mounted) return;
     final existing = _items.where((i) => i.cip == a!.ref.cip);
     if (existing.isNotEmpty) return _count(existing.first, code: a.code);
-    final (ok, theo) = await askTheo(context, a.ref.name);
-    if (!ok || !mounted) return;
+    int? theo;
+    final known = widget.stocks?[a.ref.cip];
+    if (known != null) {
+      theo = known; // stock repris du PDF du LGO / de la feuille
+    } else if (widget.stocks != null) {
+      final (ok, t) = await askTheo(context, '${a.ref.name}\n(absent des stocks récupérés)');
+      if (!ok || !mounted) return;
+      theo = t;
+    } else {
+      final (ok, t) = await askTheo(context, a.ref.name);
+      if (!ok || !mounted) return;
+      theo = t;
+    }
+    if (!mounted) return;
     final item = SessionItem(cip: a.ref.cip, name: a.ref.name, unitsPerBox: a.ref.unitsPerBox, theo: theo, offList: true);
     setState(() => _items = [..._items, item]);
     await _persist();
@@ -118,6 +208,8 @@ class _SessionScreenState extends State<SessionScreen> {
       );
       if (go != true) return;
     }
+    _timer?.cancel();
+    _closing = true;
     await LocalDb.instance.finishSession(widget.sessionId);
     if (widget.proposalId != null) await LocalDb.instance.markProposalUsed(widget.proposalId!);
     if (!mounted) return;
@@ -142,11 +234,60 @@ class _SessionScreenState extends State<SessionScreen> {
             Text(SessionType.label(widget.type), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
             Text('${fmtDate(nowIso())} · ${Prefs.collaborator}', style: const TextStyle(fontSize: 13, color: C.muted)),
           ]),
+          actions: [
+            Container(
+              margin: const EdgeInsets.only(right: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: _left.inMinutes < 5 ? C.koBg : C.naBg,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.timer_outlined, size: 18, color: _left.inMinutes < 5 ? C.ko : C.na),
+                const SizedBox(width: 4),
+                Text(_leftText,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: _left.inMinutes < 5 ? C.ko : C.na)),
+              ]),
+            ),
+          ],
         ),
         body: SafeArea(
           child: Column(children: [
             Expanded(
               child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+                if (widget.stocksLabel != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text('Stocks théoriques : ${widget.stocksLabel}',
+                        style: const TextStyle(fontSize: 12, color: C.muted)),
+                  ),
+                if (widget.type == SessionType.reception)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: CardBox(
+                      color: _photos > 0 ? C.okBg : C.warnBg,
+                      border: Colors.transparent,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      onTap: () async {
+                        await takeDeliveryPhoto(context, sessionId: widget.sessionId);
+                        await _reload();
+                      },
+                      child: Row(children: [
+                        Icon(_photos > 0 ? Icons.check_circle : Icons.receipt_long, color: _photos > 0 ? C.ok : C.warn),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _photos > 0 ? 'Bon de livraison photographié ($_photos)' : 'Photographier le bon de livraison',
+                            style: TextStyle(fontWeight: FontWeight.w700, color: _photos > 0 ? C.ok : C.warn),
+                          ),
+                        ),
+                        Icon(Icons.photo_camera, color: _photos > 0 ? C.ok : C.warn),
+                      ]),
+                    ),
+                  ),
                 if (_items.isNotEmpty) ...[
                   Row(children: [
                     const Expanded(child: Text('Progression', style: TextStyle(fontWeight: FontWeight.w600))),
@@ -173,7 +314,7 @@ class _SessionScreenState extends State<SessionScreen> {
                 if (_items.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(20),
-                    child: Text('Scannez chaque boîte à inventorier.\nUn stock théorique pourra être saisi (facultatif).',
+                    child: Text('Scannez chaque boîte à inventorier.\nLe stock théorique est repris des stocks récupérés (sinon saisie facultative).',
                         textAlign: TextAlign.center, style: TextStyle(color: C.muted)),
                   ),
                 for (final it in [...todo, ...counted]) _row(it),
@@ -231,7 +372,8 @@ class SummaryScreen extends StatefulWidget {
   final String sessionId;
   final String type;
   final List<String> missing;
-  const SummaryScreen({super.key, required this.sessionId, required this.type, this.missing = const []});
+  final bool autoClosed;
+  const SummaryScreen({super.key, required this.sessionId, required this.type, this.missing = const [], this.autoClosed = false});
 
   @override
   State<SummaryScreen> createState() => _SummaryScreenState();
@@ -334,6 +476,14 @@ class _SummaryScreenState extends State<SummaryScreen> {
       appBar: AppBar(title: const Text('Inventaire terminé')),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+          if (widget.autoClosed)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: C.warnBg, borderRadius: BorderRadius.circular(10)),
+              child: const Text('Inventaire clos automatiquement : durée maximale de 60 minutes atteinte.',
+                  style: TextStyle(fontWeight: FontWeight.w700, color: C.warn)),
+            ),
           Row(children: [
             tile(_n(Result.conforme), 'CONFORME', Result.conforme),
             const SizedBox(width: 8),

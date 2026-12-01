@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import 'db.dart';
+import 'models.dart';
 
 /// Réglages persistants du téléphone.
 class Prefs {
@@ -57,6 +59,23 @@ class SyncService {
     _running = true;
     try {
       final dbi = LocalDb.instance;
+      for (final ph in await dbi.unsyncedPhotos()) {
+        final f = File(ph['path'] as String);
+        if (!await f.exists()) {
+          await dbi.markPhotoSynced(ph['id'] as String);
+          continue;
+        }
+        final q = Uri(queryParameters: {
+          'id': ph['id'] as String,
+          if (ph['session_id'] != null) 'session': ph['session_id'] as String,
+          'taken_at': (ph['taken_at'] ?? '') as String,
+          'collab': (ph['collaborator'] ?? '') as String,
+        }).query;
+        final r = await http
+            .post(Uri.parse('$base/api/photos?$q'), headers: {'Content-Type': 'image/jpeg'}, body: await f.readAsBytes())
+            .timeout(const Duration(seconds: 30));
+        if (r.statusCode == 200) await dbi.markPhotoSynced(ph['id'] as String);
+      }
       final counts = await dbi.unsyncedCounts();
       final refs = await dbi.dirtyRefs();
       final consumed = await dbi.usedUnreportedProposals();
@@ -93,6 +112,37 @@ class SyncService {
       return r.statusCode == 200 && r.body.contains('inventaire-stups');
     } catch (_) {
       return false;
+    }
+  }
+}
+
+/// Récupère auprès du PC les stocks lus dans le PDF du LGO le plus récent.
+/// type = RECEPTIONNES (moins de 60 min) ou INVENTAIRE (moins de 30 min).
+class StocksService {
+  static Future<(StockSnapshot?, String)> fetch(String type) async {
+    final base = Prefs.serverUrl;
+    if (base.isEmpty) return (null, 'Adresse du PC non configurée (Réglages)');
+    try {
+      final r = await http.get(Uri.parse('$base/api/stocks?type=$type')).timeout(const Duration(seconds: 25));
+      if (r.statusCode != 200) return (null, 'Erreur du PC (${r.statusCode})');
+      final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      if (m['found'] != true) return (null, (m['reason'] ?? 'Aucun stock disponible') as String);
+      final rows = (m['rows'] as List).map((e) => StockRow.fromMap(Map<String, dynamic>.from(e))).toList();
+      return (
+        StockSnapshot(
+          type: type,
+          source: type == 'RECEPTIONNES' ? 'PDF « Stupéfiants réceptionnés »' : 'PDF « Inventaire »',
+          generatedAt: m['generated_at'] as String,
+          fetchedAt: DateTime.now(),
+          ageAtFetch: (m['age_minutes'] as num).toInt(),
+          rows: rows,
+        ),
+        ''
+      );
+    } on TimeoutException {
+      return (null, 'PC injoignable : êtes-vous sur le Wi-Fi de l\'officine ?');
+    } catch (_) {
+      return (null, 'PC injoignable : êtes-vous sur le Wi-Fi de l\'officine ?');
     }
   }
 }

@@ -62,7 +62,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install pyinstaller segno
+      - run: pip install pyinstaller segno pypdf
       - run: pyinstaller --onefile --console --name InventaireStups-Serveur --add-data "web;web" server.py
       - name: Test du programme PC tel que livré (.exe)
         shell: pwsh
@@ -94,14 +94,27 @@ jobs:
             $se = Invoke-RestMethod "$base/api/sessions"
             if (@($se).Count -ne 1) { throw "Topos absents" }
             $now = Get-Date -Format "yyyy-MM-ddTHH:mm:ss"
-            $body2 = '{"counts":[{"id":"ci_2","session_id":"ci2","session_type":"RECEPTION","counted_at":"' + $now + '","collaborator":"Test Ci.","cip":"3400930233337","name":"ACTISKENAN","units_per_box":14,"theo":70,"boxes":5,"units":0,"total":70,"result":"CONFORME","comment":"","off_list":0}]}'
+            $body2 = '{"counts":[{"id":"ci_2","session_id":"ci2","session_type":"RECEPTION","counted_at":"' + $now + '","collaborator":"Test Ci.","cip":"3400930233337","name":"ACTISKENAN","units_per_box":14,"theo":70,"boxes":5,"units":0,"total":70,"result":"CONFORME","comment":"","off_list":0},{"id":"ci_3","session_id":"ci2","session_type":"RECEPTION","counted_at":"' + $now + '","collaborator":"Test Ci.","cip":"3400922302300","name":"FENTANYL 25","units_per_box":5,"theo":54,"boxes":10,"units":3,"total":53,"result":"ECART","comment":"","off_list":0}],"sessions":[{"id":"ci2","type":"RECEPTION","collaborator":"Test Ci.","started_at":"' + $now + '","finished_at":"' + $now + '","topo":"t"}]}'
             Invoke-RestMethod -Method Post -Uri "$base/api/sync" -Body $body2 -ContentType "application/json" | Out-Null
-            $exp = Invoke-RestMethod -Method Post -Uri "$base/api/lgo/export" -Body '{"cips":["3400930233337"]}' -ContentType "application/json"
+            $exp = Invoke-RestMethod -Method Post -Uri "$base/api/lgo/export" -Body '{"kind":"CONFORMES","cips":["3400930233337"]}' -ContentType "application/json"
             $file = Invoke-WebRequest "$base/api/lgo/file/$($exp.id)" -UseBasicParsing
             if (-not ([System.Text.Encoding]::ASCII.GetString($file.Content) -match "3400930233337 00070  ACTISKENAN")) { throw "Fichier LGO incorrect" }
             $refused = $false
-            try { Invoke-RestMethod -Method Post -Uri "$base/api/lgo/export" -Body '{"cips":["3400922301938"]}' -ContentType "application/json" | Out-Null } catch { $refused = $true }
+            try { Invoke-RestMethod -Method Post -Uri "$base/api/lgo/export" -Body '{"kind":"ECARTS","cips":["3400922302300"]}' -ContentType "application/json" | Out-Null } catch { $refused = $true }
             if (-not $refused) { throw "Ecart exporte sans confirmation" }
+            $refused = $false
+            try { Invoke-RestMethod -Method Post -Uri "$base/api/lgo/export" -Body '{"kind":"CONFORMES","cips":["3400922302300"]}' -ContentType "application/json" | Out-Null } catch { $refused = $true }
+            if (-not $refused) { throw "Ecart accepte dans le fichier des conformes" }
+            $pdf = Invoke-RestMethod -Method Post -Uri "$base/api/pdf?name=test.pdf" -InFile "tests\test_receptionnes.pdf" -ContentType "application/pdf"
+            if ($pdf.type -ne "RECEPTIONNES" -or $pdf.n -ne 4) { throw "Lecture PDF incorrecte : $($pdf | ConvertTo-Json -Compress)" }
+            $pdf2 = Invoke-RestMethod -Method Post -Uri "$base/api/pdf?name=inv.pdf" -InFile "tests\test_inventaire.pdf" -ContentType "application/pdf"
+            if ($pdf2.type -ne "INVENTAIRE" -or $pdf2.n -ne 4) { throw "Lecture PDF inventaire incorrecte" }
+            $rows = Invoke-RestMethod "$base/api/pdfs/inv.pdf"
+            $oxy = $rows.rows | Where-Object { $_.cip -eq "3400927889080" }
+            if ($oxy.stock -ne 61) { throw "Stock PDF inventaire incorrect" }
+            [System.IO.File]::WriteAllBytes("ph.jpg", [byte[]](0xFF,0xD8,0xFF,0xE0,1,2,3))
+            Invoke-RestMethod -Method Post -Uri "$base/api/photos?id=ci_ph&session=ci2" -InFile "ph.jpg" -ContentType "image/jpeg" | Out-Null
+            if (@(Invoke-RestMethod "$base/api/photos").Count -ne 1) { throw "Photo non archivee" }
             $csv = Invoke-WebRequest "$base/api/export.csv" -UseBasicParsing
             if ($csv.StatusCode -ne 200) { throw "Export CSV en erreur" }
             if (-not (Test-Path "dist\donnees\inventaire.sqlite")) { throw "Base de donnees non creee" }
@@ -109,7 +122,7 @@ jobs:
           } finally {
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
             Get-Content out.txt, err.txt -ErrorAction SilentlyContinue
-            Remove-Item -Recurse -Force "dist\donnees" -ErrorAction SilentlyContinue
+            Remove-Item -Recurse -Force "dist\donnees", "dist\PDF_LGO" -ErrorAction SilentlyContinue
           }
       - uses: actions/upload-artifact@v4
         with:

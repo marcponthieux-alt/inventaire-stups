@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../db.dart';
@@ -8,7 +10,7 @@ import 'control_screen.dart';
 import 'history_screen.dart';
 import 'session_screen.dart';
 import 'settings_screen.dart';
-import 'sheet_screen.dart';
+import 'start_screens.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -123,11 +125,22 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _resume() async {
     final o = _open!;
+    Map<String, int>? stocks;
+    String? label;
+    final raw = o['stocks'] as String?;
+    if (raw != null && raw.isNotEmpty) {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      stocks = (m['stocks'] as Map).map((k, v) => MapEntry(k as String, (v as num).toInt()));
+      label = m['label'] as String?;
+    }
     await _go(SessionScreen(
       sessionId: o['id'] as String,
       type: o['type'] as String,
       items: LocalDb.decodeItems(o['items'] as String),
       proposalId: o['proposal_id'] as String?,
+      startedAt: o['started_at'] as String,
+      stocks: stocks,
+      stocksLabel: label,
     ));
   }
 
@@ -226,8 +239,19 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
           const SizedBox(height: 16),
-          _module(Icons.photo_camera_outlined, C.priBg, C.pri, 'Inventaire à réception',
-              'Photo de la feuille A4, puis scan des boîtes', () => _go(const SheetScreen())),
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 6),
+            child: Text('PRODUITS RÉCEPTIONNÉS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: C.muted, letterSpacing: .5)),
+          ),
+          _module(Icons.local_shipping_outlined, C.priBg, C.pri, 'Inventaire à réception',
+              'Liste et stocks du PDF « Stupéfiants réceptionnés »', () => _go(const ReceptionStartScreen())),
+          const SizedBox(height: 8),
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 6),
+            child: Text('AUTRES INVENTAIRES', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: C.muted, letterSpacing: .5)),
+          ),
+          _module(Icons.qr_code_scanner, C.okBg, C.ok, 'Inventaire libre', 'Scannez les boîtes de votre choix',
+              () => _go(const LibreStartScreen())),
           _module(Icons.schedule, C.warnBg, C.warn, 'Faibles rotations', 'Références non inventoriées depuis X jours',
               () => _go(const ControlScreen(kind: SessionType.rotation))),
           _module(Icons.error_outline, C.koBg, C.ko, 'Écarts en cours',
@@ -236,6 +260,14 @@ class _HomeScreenState extends State<HomeScreen> {
               badge: _ecarts),
           _module(Icons.search, C.naBg, C.na, 'Historique des contrôles', 'Recherche par dénomination',
               () => _go(const HistoryScreen())),
+          OutlinedButton.icon(
+            onPressed: () async {
+              if (!await _ensureCollaborator() || !mounted) return;
+              if (await takeDeliveryPhoto(context)) _sync();
+            },
+            icon: const Icon(Icons.receipt_long),
+            label: const Text('Archiver un bon de livraison (sans inventaire)'),
+          ),
           const SizedBox(height: 12),
           const Text('Fonctionne sans internet · envoi au PC par le Wi-Fi de l\'officine',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: C.muted)),

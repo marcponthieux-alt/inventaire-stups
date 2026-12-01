@@ -18,7 +18,7 @@ class LocalDb {
 
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), 'inventaire.db');
-    return openDatabase(path, version: 3, onUpgrade: (d, oldV, newV) async {
+    return openDatabase(path, version: 4, onUpgrade: (d, oldV, newV) async {
       if (oldV < 2) {
         await d.execute('ALTER TABLE sessions ADD COLUMN topo TEXT');
         await d.execute('ALTER TABLE sessions ADD COLUMN finished_at TEXT');
@@ -26,6 +26,10 @@ class LocalDb {
       }
       if (oldV < 3) {
         await d.execute('ALTER TABLE refs ADD COLUMN lgo_date TEXT');
+      }
+      if (oldV < 4) {
+        await d.execute('ALTER TABLE sessions ADD COLUMN stocks TEXT');
+        await d.execute(_photosTable);
       }
     }, onCreate: (d, v) async {
       await d.execute('''CREATE TABLE refs(cip TEXT PRIMARY KEY, name TEXT, form TEXT,
@@ -38,13 +42,47 @@ class LocalDb {
       await d.execute('CREATE TABLE collaborators(name TEXT PRIMARY KEY)');
       await d.execute('''CREATE TABLE sessions(id TEXT PRIMARY KEY, type TEXT, started_at TEXT,
           collaborator TEXT, items TEXT, finished INTEGER DEFAULT 0, proposal_id TEXT,
-          topo TEXT, finished_at TEXT, synced INTEGER DEFAULT 0)''');
+          topo TEXT, finished_at TEXT, synced INTEGER DEFAULT 0, stocks TEXT)''');
+      await d.execute(_photosTable);
       await d.execute('''CREATE TABLE proposals(id TEXT PRIMARY KEY, kind TEXT, cips TEXT,
           created_at TEXT, used INTEGER DEFAULT 0, reported INTEGER DEFAULT 0)''');
       for (final r in _seed) {
         await d.insert('refs', {...r.toMap(), 'dirty': 0});
       }
     });
+  }
+
+  static const _photosTable = '''CREATE TABLE photos(id TEXT PRIMARY KEY, session_id TEXT, taken_at TEXT,
+      collaborator TEXT, path TEXT, synced INTEGER DEFAULT 0)''';
+
+  // ------------------------------------------------------------ bons de livraison (photos)
+
+  Future<void> savePhoto(String id, String? sessionId, String collaborator, String path) async {
+    final d = await db;
+    await d.insert('photos', {
+      'id': id,
+      'session_id': sessionId,
+      'taken_at': nowIso(),
+      'collaborator': collaborator,
+      'path': path,
+      'synced': 0,
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> unsyncedPhotos() async {
+    final d = await db;
+    return d.query('photos', where: 'synced = 0');
+  }
+
+  Future<void> markPhotoSynced(String id) async {
+    final d = await db;
+    await d.update('photos', {'synced': 1}, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<int> photoCount(String sessionId) async {
+    final d = await db;
+    final r = await d.rawQuery('SELECT COUNT(*) AS n FROM photos WHERE session_id = ?', [sessionId]);
+    return (r.first['n'] as num).toInt();
   }
 
   static const _seed = [
@@ -283,7 +321,7 @@ class LocalDb {
   // ------------------------------------------------------------ sessions
 
   Future<void> saveSession(String id, String type, String collaborator, List<SessionItem> items,
-      {String? proposalId, String? startedAt}) async {
+      {String? proposalId, String? startedAt, String? stocks}) async {
     final d = await db;
     final existing = await d.query('sessions', where: 'id = ?', whereArgs: [id]);
     final data = {
@@ -292,6 +330,7 @@ class LocalDb {
       'collaborator': collaborator,
       'items': jsonEncode(items.map((e) => e.toMap()).toList()),
       'proposal_id': proposalId,
+      if (stocks != null) 'stocks': stocks,
     };
     if (existing.isEmpty) {
       await d.insert('sessions', {...data, 'started_at': startedAt ?? nowIso(), 'finished': 0});

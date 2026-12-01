@@ -65,16 +65,29 @@ List<SheetLine> parseTokens(List<(String, Rect)> raw) {
     if (stock == null) {
       final cy = t.box.center.dy;
       final tol = t.box.height * 0.9;
-      _Tok? best;
-      for (final o in toks) {
-        if (identical(o, t)) continue;
-        final od = _digits(o.text);
-        if (!_mostlyDigits(o.text) || od.isEmpty || od.length > 5) continue;
-        if ((o.box.center.dy - cy).abs() > tol) continue;
-        if (o.box.left < t.box.right - 4) continue;
-        if (best == null || o.box.left < best.box.left) best = o;
+      final row = toks
+          .where((o) => !identical(o, t) && (o.box.center.dy - cy).abs() <= tol && o.box.left >= t.box.right - 4)
+          .toList()
+        ..sort((a, b) => a.box.left.compareTo(b.box.left));
+      // Feuille « Inventaire » : la quantité en unités est l'entier juste avant le premier prix (nombre décimal).
+      final firstDec = row.indexWhere((o) => RegExp(r'^\d+,\d+$').hasMatch(o.text.trim()));
+      if (firstDec > 0) {
+        for (var k = firstDec - 1; k >= 0; k--) {
+          if (RegExp(r'^\d{1,5}$').hasMatch(row[k].text.trim())) {
+            stock = int.tryParse(row[k].text.trim());
+            break;
+          }
+        }
+      } else {
+        // Feuille « Stupéfiants réceptionnés » : le stock est le premier nombre à droite du CIP.
+        for (final o in row) {
+          final od = _digits(o.text);
+          if (_mostlyDigits(o.text) && od.isNotEmpty && od.length <= 5) {
+            stock = int.tryParse(od);
+            break;
+          }
+        }
       }
-      if (best != null) stock = int.tryParse(_digits(best.text));
     }
     out.add(SheetLine(cip, stock));
   }

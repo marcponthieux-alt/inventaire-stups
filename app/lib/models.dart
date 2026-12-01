@@ -41,11 +41,13 @@ class SessionType {
   static const reception = 'RECEPTION';
   static const rotation = 'ROTATION';
   static const ecart = 'ECART';
+  static const libre = 'LIBRE';
 
   static String label(String t) => switch (t) {
         reception => 'Inventaire réception',
         rotation => 'Faibles rotations',
         ecart => 'Contrôle des écarts',
+        libre => 'Inventaire libre',
         _ => t,
       };
 
@@ -53,6 +55,7 @@ class SessionType {
         reception => '#INV_RECEPTION',
         rotation => '#INV_ROTATION',
         ecart => '#INV_ECART',
+        libre => '#INV_LIBRE',
         _ => '#INVENTAIRE',
       };
 }
@@ -244,4 +247,48 @@ String formatCollaborator(String first, String last) {
   if (l.isEmpty) return f;
   final two = l.length >= 2 ? l.substring(0, 2) : l;
   return '$f ${cap(two)}.';
+}
+
+
+/// Stocks lus par le PC dans un PDF du LGO (ou par photo de la feuille imprimée).
+class StockRow {
+  final String cip;
+  final String name;
+  final int unitsPerBox;
+  final int stock;
+  final int? received;
+  final bool known;
+  StockRow({required this.cip, required this.name, required this.unitsPerBox, required this.stock, this.received, this.known = true});
+
+  factory StockRow.fromMap(Map<String, dynamic> m) => StockRow(
+        cip: m['cip'] as String,
+        name: (m['name'] ?? '') as String,
+        unitsPerBox: ((m['units_per_box'] ?? 1) as num).toInt(),
+        stock: (m['stock'] as num).toInt(),
+        received: (m['received'] as num?)?.toInt(),
+        known: m['known'] != false,
+      );
+}
+
+class StockSnapshot {
+  final String type; // RECEPTIONNES ou INVENTAIRE (ou PHOTO)
+  final String source; // texte affiché : « PDF du LGO … » / « photo de la feuille »
+  final String generatedAt;
+  final DateTime fetchedAt;
+  final int ageAtFetch; // minutes
+  final List<StockRow> rows;
+
+  StockSnapshot({
+    required this.type,
+    required this.source,
+    required this.generatedAt,
+    required this.fetchedAt,
+    required this.ageAtFetch,
+    required this.rows,
+  });
+
+  int get ageMinutes => ageAtFetch + DateTime.now().difference(fetchedAt).inMinutes;
+  Map<String, int> get stocks => {for (final r in rows) r.cip: r.stock};
+
+  String get label => '$source · généré il y a $ageMinutes min · ${rows.length} produit(s)';
 }

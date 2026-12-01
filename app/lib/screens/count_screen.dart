@@ -14,6 +14,7 @@ class CountScreen extends StatefulWidget {
   final SessionItem item;
   final BoxCode? code;
   final CountRecord? existing;
+  final DateTime? deadline;
 
   const CountScreen({
     super.key,
@@ -22,6 +23,7 @@ class CountScreen extends StatefulWidget {
     required this.item,
     this.code,
     this.existing,
+    this.deadline,
   });
 
   @override
@@ -53,6 +55,19 @@ class _CountScreenState extends State<CountScreen> {
   }
 
   Future<void> _save() async {
+    final dl = widget.deadline;
+    if (dl != null && DateTime.now().isAfter(dl)) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Temps écoulé'),
+          content: const Text('La durée maximale de 60 minutes est atteinte : l\'inventaire est clos. Cette saisie n\'est pas enregistrée.'),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        ),
+      );
+      if (mounted) Navigator.pop(context, false);
+      return;
+    }
     final it = widget.item;
     final code = widget.code;
     final e = widget.existing;

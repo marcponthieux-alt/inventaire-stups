@@ -17,9 +17,11 @@ import threading
 import webbrowser
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.2.1"
+import lgo_pdf
+
+VERSION = "1.3.0"
 BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
 PORT = int(os.environ.get("INVENTAIRE_PORT", "8765"))
 
@@ -51,6 +53,8 @@ def _pick_data_dir():
 DATA_DIR = _pick_data_dir()
 DB_PATH = os.path.join(DATA_DIR, "inventaire.sqlite")
 BACKUP_DIR = os.path.join(DATA_DIR, "sauvegardes")
+PHOTO_DIR = os.path.join(DATA_DIR, "bons_livraison")
+DEFAULT_PDF_DIR = os.path.join(os.path.dirname(DATA_DIR), "PDF_LGO")
 
 SEED_REFERENCES = [  # liste du dépôt STUP (LGO, 01/12/2026) : CIP13, désignation, forme, unités/boîte
     ('3400939104355', 'ABSTRAL 100MCG CPR SUBLING 30 = FENTANYL GE BGR', 'Comprimé sublingual', 30),
@@ -159,6 +163,7 @@ def db():
 def init_db():
     os.makedirs(DATA_DIR, exist_ok=True)
     os.makedirs(BACKUP_DIR, exist_ok=True)
+    os.makedirs(PHOTO_DIR, exist_ok=True)
     with db() as c:
         c.executescript(
             """
@@ -185,8 +190,14 @@ def init_db():
                 export_id TEXT, cip TEXT, count_id TEXT, counted_at TEXT, total INTEGER, result TEXT);
             CREATE INDEX IF NOT EXISTS lgo_lines_cip ON lgo_lines(cip);
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS photos (
+                id TEXT PRIMARY KEY, session_id TEXT, taken_at TEXT, collaborator TEXT,
+                filename TEXT, comment TEXT, received_at TEXT);
             """
         )
+        cols = [r[1] for r in c.execute("PRAGMA table_info(lgo_exports)")]
+        if "kind" not in cols:
+            c.execute("ALTER TABLE lgo_exports ADD COLUMN kind TEXT")
         # références de base : ajoutées si absentes, sans écraser les modifications faites sur le PC
         c.executemany(
             "INSERT OR IGNORE INTO refs(cip,name,form,units_per_box,active,updated_at) VALUES(?,?,?,?,1,?)",
@@ -359,7 +370,7 @@ def search_counts(c, qs):
     return [dict(r) for r in c.execute(q, args)]
 
 
-TYPE_TAGS = {"RECEPTION": "#INV_RECEPTION", "ROTATION": "#INV_ROTATION", "ECART": "#INV_ECART"}
+TYPE_TAGS = {"RECEPTION": "#INV_RECEPTION", "ROTATION": "#INV_ROTATION", "ECART": "#INV_ECART", "LIBRE": "#INV_LIBRE"}
 
 
 def fmt_dt(iso):
@@ -401,6 +412,9 @@ def list_sessions(c, qs):
     for r in c.execute("SELECT * FROM counts ORDER BY counted_at"):
         by.setdefault(r["session_id"], []).append(dict(r))
     stored = {r["id"]: dict(r) for r in c.execute("SELECT * FROM sessions")}
+    photos = {}
+    for r in c.execute("SELECT id, session_id FROM photos WHERE session_id IS NOT NULL"):
+        photos.setdefault(r[1], []).append(r[0])
     out = []
     for sid in set(by) | set(stored):
         cnts = by.get(sid, [])
@@ -414,6 +428,7 @@ def list_sessions(c, qs):
             "n": len(cnts),
             "ecarts": sum(1 for x in cnts if x["result"] == "ECART"),
             "topo": st.get("topo") or build_topo(stype, collab, cnts),
+            "photos": photos.get(sid, []),
             "names": " ".join(x["name"] for x in cnts),
         })
     text = ((qs.get("q") or [""])[0]).strip().upper()
@@ -435,7 +450,7 @@ def last_inventory(c):
 
 # ---------------------------------------------------------------- export vers le LGO
 
-LGO_MAX_HOURS = 12
+LGO_MAX_MINUTES = 30  # export autorisé jusqu'à 30 min après la fin de l'inventaire
 LGO_DEFAULTS = {
     "lgo_sep": "POSITIONS",  # "POSITIONS" (format LGPI), ";" "," "TAB" ou "FIXE"
     # format « AliceInventaireStup » déclaré dans LGPI : colonne:position:taille
@@ -445,6 +460,7 @@ LGO_DEFAULTS = {
     "lgo_ext": "txt",
     "lgo_encoding": "cp1252",
     "lgo_date_format": "%d/%m/%Y",
+    "pdf_dir": "",  # dossier où le LGO enregistre les PDF (vide = dossier PDF_LGO à côté du programme)
 }
 LGO_COLUMNS = {
     "cip13": "CIP13", "cip7": "CIP7", "quantite": "Quantité (unités)", "boites": "Boîtes pleines",
@@ -466,29 +482,36 @@ def save_settings(c, data):
             c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)", (k, str(data[k])))
 
 
-def lgo_status(cnt, now=None):
-    """'ok', 'ecart' (export avec confirmation) ou 'trop_ancien' (interdit : pas le jour même ou > 12 h)."""
+def lgo_status(cnt, finished_at, now=None):
+    """conforme / ecart / sanstheo (exportables) ; en_cours ou trop_ancien (interdits).
+    Export autorisé seulement pour un inventaire TERMINÉ il y a moins de 30 minutes."""
     now = now or datetime.now()
-    dt = datetime.fromisoformat(cnt["counted_at"][:19])
-    if dt.date() != now.date() or now - dt > timedelta(hours=LGO_MAX_HOURS) or dt > now + timedelta(minutes=5):
+    if not finished_at:
+        return "en_cours"
+    fin = datetime.fromisoformat(finished_at[:19])
+    if now - fin > timedelta(minutes=LGO_MAX_MINUTES) or fin > now + timedelta(minutes=5):
         return "trop_ancien"
-    return "ecart" if cnt["result"] == "ECART" else "ok"
+    return {"CONFORME": "conforme", "ECART": "ecart"}.get(cnt["result"], "sanstheo")
 
 
 def lgo_pending(c):
     """Dernier comptage de chaque référence, pas encore transmis au LGO."""
     last_sent = {r[0]: r[1] for r in c.execute("SELECT cip, MAX(counted_at) FROM lgo_lines GROUP BY cip")}
+    finished = {r[0]: r[1] for r in c.execute("SELECT id, finished_at FROM sessions")}
     dates = lgo_dates(c)
+    now = datetime.now()
     out = []
     for cip, lst in counts_by_cip(c).items():
         last = lst[-1]
         if last_sent.get(cip) and last["counted_at"] <= last_sent[cip]:
             continue
-        last["status"] = lgo_status(last)
+        fin = finished.get(last["session_id"])
+        last["finished_at"] = fin
+        last["status"] = lgo_status(last, fin, now)
         last["lgo_date"] = dates.get(cip)
-        last["age_hours"] = round((datetime.now() - datetime.fromisoformat(last["counted_at"][:19])).total_seconds() / 3600, 1)
+        last["age_minutes"] = int((now - datetime.fromisoformat(fin[:19])).total_seconds() // 60) if fin else None
         out.append(last)
-    order = {"ok": 0, "ecart": 1, "trop_ancien": 2}
+    order = {"conforme": 0, "ecart": 1, "sanstheo": 2, "en_cours": 3, "trop_ancien": 4}
     out.sort(key=lambda x: (order[x["status"]], x["name"]))
     return out
 
@@ -547,25 +570,31 @@ def build_lgo_file(rows, cfg, when):
     return ("\r\n".join(lines) + "\r\n").encode(cfg["lgo_encoding"], errors="replace")
 
 
-def lgo_export(c, cips, confirm_ecarts, operator=""):
+def lgo_export(c, cips, kind, confirm_ecarts, operator=""):
+    """kind = "CONFORMES" (stocks conformes) ou "ECARTS" (écarts et sans stock théorique, avec confirmation)."""
+    allowed = {"CONFORMES": ("conforme",), "ECARTS": ("ecart", "sanstheo")}[kind]
     pending = {p["cip"]: p for p in lgo_pending(c)}
     chosen = [pending[x] for x in cips if x in pending]
     if not chosen:
         raise ValueError("Aucune référence à exporter")
-    refused = [p["name"] for p in chosen if p["status"] == "trop_ancien"]
+    refused = [p["name"] for p in chosen if p["status"] in ("en_cours", "trop_ancien")]
     if refused:
-        raise ValueError("Export interdit (inventaire pas du jour même ou de plus de %d h) : %s"
-                         % (LGO_MAX_HOURS, ", ".join(refused)))
-    ecarts = [p for p in chosen if p["status"] == "ecart"]
-    if ecarts and not confirm_ecarts:
-        raise ValueError("Confirmation requise pour les écarts : " + ", ".join(p["name"] for p in ecarts))
+        raise ValueError("Export interdit (inventaire non terminé ou terminé depuis plus de %d min) : %s"
+                         % (LGO_MAX_MINUTES, ", ".join(refused)))
+    wrong = [p["name"] for p in chosen if p["status"] not in allowed]
+    if wrong:
+        raise ValueError("Ces références ne vont pas dans ce fichier : " + ", ".join(wrong))
+    if kind == "ECARTS" and not confirm_ecarts:
+        raise ValueError("Confirmation requise pour les écarts / sans stock théorique")
     cfg = get_settings(c)
     when = datetime.now()
-    eid = "LGO" + when.strftime("%Y%m%d-%H%M%S")
-    filename = "import_inventaire_stup_%s.%s" % (when.strftime("%Y%m%d_%H%M"), cfg["lgo_ext"].lstrip("."))
+    eid = "LGO" + when.strftime("%Y%m%d-%H%M%S") + ("C" if kind == "CONFORMES" else "E")
+    filename = "import_stup_%s_%s.%s" % ("conformes" if kind == "CONFORMES" else "ecarts", when.strftime("%Y%m%d_%H%M%S"),
+                                         cfg["lgo_ext"].lstrip("."))
     content = build_lgo_file(chosen, cfg, when)
-    c.execute("INSERT INTO lgo_exports(id, created_at, n, ecarts, filename, content, operator) VALUES(?,?,?,?,?,?,?)",
-              (eid, when.strftime("%Y-%m-%dT%H:%M:%S"), len(chosen), len(ecarts), filename, content, operator))
+    n_ecarts = sum(1 for p in chosen if p["status"] != "conforme")
+    c.execute("INSERT INTO lgo_exports(id, created_at, n, ecarts, filename, content, operator, kind) VALUES(?,?,?,?,?,?,?,?)",
+              (eid, when.strftime("%Y-%m-%dT%H:%M:%S"), len(chosen), n_ecarts, filename, content, operator, kind))
     c.executemany("INSERT INTO lgo_lines(export_id, cip, count_id, counted_at, total, result) VALUES(?,?,?,?,?,?)",
                   [(eid, p["cip"], p["id"], p["counted_at"], p["total"], p["result"]) for p in chosen])
     return {"id": eid, "filename": filename, "n": len(chosen)}
@@ -573,11 +602,123 @@ def lgo_export(c, cips, confirm_ecarts, operator=""):
 
 def lgo_exports(c):
     out = []
-    for e in c.execute("SELECT id, created_at, n, ecarts, filename, operator FROM lgo_exports ORDER BY created_at DESC LIMIT 200"):
+    for e in c.execute("SELECT id, created_at, n, ecarts, filename, operator, kind FROM lgo_exports ORDER BY created_at DESC LIMIT 200"):
         d = dict(e)
         d["lines"] = [dict(r) for r in c.execute(
             "SELECT l.cip, l.total, l.result, l.counted_at, r.name FROM lgo_lines l LEFT JOIN refs r ON r.cip = l.cip "
             "WHERE l.export_id = ? ORDER BY r.name", (e["id"],))]
+        out.append(d)
+    return out
+
+
+# ---------------------------------------------------------------- PDF du LGO (dossier surveillé)
+
+PDF_MAX_MINUTES = {lgo_pdf.RECEPTIONNES: 60, lgo_pdf.INVENTAIRE: 30}
+PDF_LABEL = {lgo_pdf.RECEPTIONNES: "Stupéfiants réceptionnés", lgo_pdf.INVENTAIRE: "Inventaire"}
+
+
+def pdf_dir(c):
+    d = get_settings(c).get("pdf_dir") or DEFAULT_PDF_DIR
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _age_minutes(iso):
+    return int((datetime.now() - datetime.fromisoformat(iso[:19])).total_seconds() // 60)
+
+
+def list_pdfs(c, days=7):
+    folder = pdf_dir(c)
+    upb = {r["cip"]: r["units_per_box"] for r in all_refs(c, True)}
+    limit = datetime.now().timestamp() - days * 86400
+    out = []
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
+        if not name.lower().endswith(".pdf") or not os.path.isfile(path) or os.path.getmtime(path) < limit:
+            continue
+        r = lgo_pdf.parse_file(path, upb)
+        age = _age_minutes(r["generated_at"])
+        out.append({
+            "file": name, "type": r["type"], "label": PDF_LABEL.get(r["type"], "Non reconnu"),
+            "generated_at": r["generated_at"], "stamp_found": bool(r["stamp"]), "age_minutes": age,
+            "n": len(r["rows"]), "error": r["error"],
+            "usable": bool(r["type"] and not r["error"] and age <= PDF_MAX_MINUTES.get(r["type"], 0)),
+            "max_minutes": PDF_MAX_MINUTES.get(r["type"]),
+        })
+    out.sort(key=lambda x: x["generated_at"], reverse=True)
+    return out
+
+
+def pdf_rows(c, name):
+    path = os.path.join(pdf_dir(c), os.path.basename(name))
+    if not os.path.isfile(path):
+        raise ValueError("Fichier introuvable")
+    refs = {r["cip"]: r for r in all_refs(c, True)}
+    r = lgo_pdf.parse_file(path, {k: v["units_per_box"] for k, v in refs.items()})
+    rows = []
+    for x in r["rows"]:
+        ref = refs.get(x["cip"])
+        rows.append({"cip": x["cip"], "stock": x["stock"], "received": x.get("received"),
+                     "name": ref["name"] if ref else (x.get("name") or ""), "units_per_box": ref["units_per_box"] if ref else 1,
+                     "known": bool(ref)})
+    return r, rows
+
+
+def find_stocks(c, kind):
+    """Stocks du PDF le plus récent du type demandé, s'il a été généré il y a moins de 60 (réceptionnés) ou 30 (inventaire) min."""
+    files = [f for f in list_pdfs(c, days=2) if f["type"] == kind and not f["error"]]
+    if not files:
+        return {"found": False, "reason": "Aucun PDF « %s » dans le dossier du PC" % PDF_LABEL[kind]}
+    newest = files[0]
+    if not newest["usable"]:
+        return {"found": False, "reason": "Le PDF « %s » le plus récent date de %d min (maximum %d min). Regénérez-le depuis le LGO."
+                % (PDF_LABEL[kind], newest["age_minutes"], PDF_MAX_MINUTES[kind]), "age_minutes": newest["age_minutes"]}
+    _, rows = pdf_rows(c, newest["file"])
+    return {"found": True, "type": kind, "file": newest["file"], "generated_at": newest["generated_at"],
+            "age_minutes": newest["age_minutes"], "rows": rows}
+
+
+def save_pdf(c, name, data):
+    if not data.startswith(b"%PDF"):
+        raise ValueError("Ce fichier n'est pas un PDF")
+    base = os.path.basename(name or "document.pdf")
+    base = "".join(ch for ch in base if ch.isalnum() or ch in " ._-()") or "document.pdf"
+    if not base.lower().endswith(".pdf"):
+        base += ".pdf"
+    folder = pdf_dir(c)
+    path = os.path.join(folder, base)
+    stem, n = base[:-4], 1
+    while os.path.exists(path):
+        path = os.path.join(folder, "%s (%d).pdf" % (stem, n))
+        n += 1
+    with open(path, "wb") as f:
+        f.write(data)
+    return os.path.basename(path)
+
+
+# ---------------------------------------------------------------- bons de livraison (photos)
+
+def save_photo(c, qs, data):
+    pid = "".join(ch for ch in (qs.get("id") or [""])[0] if ch.isalnum() or ch in "-_")
+    if not pid or not data.startswith(b"\xff\xd8"):
+        raise ValueError("Photo invalide")
+    filename = pid + ".jpg"
+    with open(os.path.join(PHOTO_DIR, filename), "wb") as f:
+        f.write(data)
+    c.execute("INSERT OR REPLACE INTO photos(id, session_id, taken_at, collaborator, filename, comment, received_at)"
+              " VALUES(?,?,?,?,?,?,?)",
+              (pid, (qs.get("session") or [""])[0] or None, (qs.get("taken_at") or [""])[0],
+               (qs.get("collab") or [""])[0], filename, (qs.get("comment") or [""])[0], now_iso()))
+
+
+def list_photos(c):
+    sess = {r["id"]: dict(r) for r in c.execute("SELECT id, type, finished_at FROM sessions")}
+    out = []
+    for r in c.execute("SELECT * FROM photos ORDER BY taken_at DESC LIMIT 500"):
+        d = dict(r)
+        s_ = sess.get(d["session_id"]) or {}
+        d["session_type"] = s_.get("type")
+        d["session_date"] = s_.get("finished_at")
         out.append(d)
     return out
 
@@ -704,7 +845,7 @@ class Handler(BaseHTTPRequestHandler):
                     basis = (qs.get("basis") or ["alice"])[0]
                     return self._send(200, rotations(c, days, basis))
                 if u.path == "/api/lgo/pending":
-                    return self._send(200, {"max_hours": LGO_MAX_HOURS, "rows": lgo_pending(c)})
+                    return self._send(200, {"max_minutes": LGO_MAX_MINUTES, "rows": lgo_pending(c)})
                 if u.path == "/api/lgo/exports":
                     return self._send(200, lgo_exports(c))
                 if u.path.startswith("/api/lgo/file/"):
@@ -714,7 +855,27 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, bytes(row["content"]), "application/octet-stream",
                                       {"Content-Disposition": 'attachment; filename="%s"' % row["filename"]})
                 if u.path == "/api/settings":
-                    return self._send(200, {"settings": get_settings(c), "columns": LGO_COLUMNS})
+                    return self._send(200, {"settings": get_settings(c), "columns": LGO_COLUMNS,
+                                            "pdf_dir_effective": pdf_dir(c)})
+                if u.path == "/api/stocks":
+                    kind = (qs.get("type") or [lgo_pdf.RECEPTIONNES])[0]
+                    if kind not in PDF_MAX_MINUTES:
+                        return self._send(400, {"error": "type inconnu"})
+                    return self._send(200, find_stocks(c, kind))
+                if u.path == "/api/pdfs":
+                    return self._send(200, {"folder": pdf_dir(c), "files": list_pdfs(c)})
+                if u.path.startswith("/api/pdfs/"):
+                    r, rows = pdf_rows(c, unquote(u.path[len("/api/pdfs/"):]))
+                    return self._send(200, {"type": r["type"], "generated_at": r["generated_at"], "error": r["error"], "rows": rows})
+                if u.path == "/api/photos":
+                    return self._send(200, list_photos(c))
+                if u.path.startswith("/api/photos/"):
+                    fn = os.path.basename(u.path)
+                    path = os.path.join(PHOTO_DIR, fn)
+                    if not fn.endswith(".jpg") or not os.path.isfile(path):
+                        return self._send(404, {"error": "photo introuvable"})
+                    with open(path, "rb") as f:
+                        return self._send(200, f.read(), "image/jpeg")
                 if u.path == "/api/references":
                     return self._send(200, all_refs(c, True))
                 if u.path == "/api/collaborators":
@@ -758,9 +919,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True})
             if u.path == "/api/lgo/export":
                 body = self._json()
+                kind = body.get("kind", "CONFORMES")
+                if kind not in ("CONFORMES", "ECARTS"):
+                    raise ValueError("Type de fichier inconnu")
                 with _lock, db() as c:
-                    res = lgo_export(c, body.get("cips", []), bool(body.get("confirm_ecarts")), body.get("operator", ""))
+                    res = lgo_export(c, body.get("cips", []), kind, bool(body.get("confirm_ecarts")), body.get("operator", ""))
                 return self._send(200, res)
+            if u.path == "/api/pdf":
+                name = unquote((parse_qs(u.query).get("name") or ["document.pdf"])[0])
+                with _lock, db() as c:
+                    saved = save_pdf(c, name, self._body())
+                    info = next((f for f in list_pdfs(c) if f["file"] == saved), {"file": saved})
+                return self._send(200, info)
+            if u.path == "/api/photos":
+                with _lock, db() as c:
+                    save_photo(c, parse_qs(u.query), self._body())
+                return self._send(200, {"ok": True})
             if u.path == "/api/settings":
                 with _lock, db() as c:
                     save_settings(c, self._json())
