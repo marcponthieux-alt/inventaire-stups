@@ -33,7 +33,7 @@ Les mises à jour s'installent par-dessus la version précédente sans perte de 
 
 ## Références
 
-Les 13 références de la feuille du 30/11 sont préchargées avec un **nombre d'unités par boîte à vérifier** (onglet Références du PC).
+Les 82 références du dépôt STUP (liste LGO du 01/12/2026) sont préchargées avec leur nombre d'unités par boîte (onglet Références du PC).
 Pour charger la liste complète : fichier CSV `CIP;Dénomination;Unités par boîte;Forme` à importer depuis l'onglet Références.
 
 ## Mots-clés WhatsApp

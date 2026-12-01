@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
 PORT = int(os.environ.get("INVENTAIRE_PORT", "8765"))
 
@@ -52,20 +52,89 @@ DATA_DIR = _pick_data_dir()
 DB_PATH = os.path.join(DATA_DIR, "inventaire.sqlite")
 BACKUP_DIR = os.path.join(DATA_DIR, "sauvegardes")
 
-SEED_REFERENCES = [
-    ("3400930233337", "ACTISKENAN 2,5MG CPR ORO 14X1", "Comprimé orodispersible", 14),
-    ("3400922301938", "FENTANYL 12MCG/H MYLAN D/TRANS 5", "Dispositif transdermique", 5),
-    ("3400922302300", "FENTANYL 25MCG/H MYLAN D/TRANS 5", "Dispositif transdermique", 5),
-    ("3400949481507", "MEDIKINET 20mg Gél LM Plq/28", "Gélule LM", 28),
-    ("3400949478545", "MEDIKINET 5mg Gél LM Plq/28", "Gélule LM", 28),
-    ("3400930227886", "METHYLPHENIDATE LP 10MG ARW GEL 28", "Gélule LP", 28),
-    ("3400930227893", "METHYLPHENIDATE LP 20MG ARW GEL 28", "Gélule LP", 28),
-    ("3400928001306", "METHYLPHENIDATE VTS LP 18mg CPR FL 28", "Comprimé LP", 28),
-    ("3400934387258", "ORAMORPH SOL BUV 10MG/5ML BOITE DE 10", "Unidose", 10),
-    ("3400936587281", "ORAMORPH SOL BUV 20MG/ML 1", "Flacon", 1),
-    ("3400930068519", "OXYCODONE ARRW 5mg Gél Plq/14", "Gélule", 14),
-    ("3400927889370", "OXYCODONE LP 10MG VIATRIS CPR 28", "Comprimé LP", 28),
-    ("3400927889080", "OXYCODONE VIATRIS LP 5MG 28 CP", "Comprimé LP", 28),
+SEED_REFERENCES = [  # liste du dépôt STUP (LGO, 01/12/2026) : CIP13, désignation, forme, unités/boîte
+    ('3400939104355', 'ABSTRAL 100MCG CPR SUBLING 30 = FENTANYL GE BGR', 'Comprimé sublingual', 30),
+    ('3400939104584', 'ABSTRAL 200MCG CPR SUBLING 30', 'Comprimé sublingual', 30),
+    ('3400934951374', 'ACTISKENAN 5MG GELU BT 14', 'Gélule', 14),
+    ('3400934990007', 'ACTISKENAN 10MG GELU BT 14', 'Gélule', 14),
+    ('3400934991295', 'ACTISKENAN 20MG GELU BT 14', 'Gélule', 14),
+    ('3400934992308', 'ACTISKENAN 30MG GELU BT 14', 'Gélule', 14),
+    ('3400930233351', 'ACTISKENAN 10MG CPR ORO 14X1', 'Comprimé orodispersible', 14),
+    ('3400930233313', 'ACTISKENAN 1MG CPR ORO 14X1', 'Comprimé orodispersible', 14),
+    ('3400930233337', 'ACTISKENAN 2,5MG CPR ORO 14X1', 'Comprimé orodispersible', 14),
+    ('3400930233368', 'ACTISKENAN 20MG CPR ORO 14X1', 'Comprimé orodispersible', 14),
+    ('3400930233375', 'ACTISKENAN 30MG CPR ORO 14X1', 'Comprimé orodispersible', 14),
+    ('3400930233344', 'ACTISKENAN 5MG CPR ORO 14X1', 'Comprimé orodispersible', 14),
+    ('3400938873573', 'BUPRENORP BGR 8mg Cpr subl Plq/7 NPC VIATRIS', 'Comprimé sublingual', 7),
+    ('3400938200867', 'BUPRENORP MYLA 1MG CPR SUBL 7', 'Comprimé sublingual', 7),
+    ('3400937050432', 'BUPRENORPHINE 0,4MG VIATRIS CPR 7', 'Comprimé', 7),
+    ('3400937464215', 'BUPRENORPHINE 2MG VIATRIS CPR SUBL 7', 'Comprimé sublingual', 7),
+    ('3400938201000', 'BUPRENORPHINE 4MG VIATRIS CPR SUBL 7', 'Comprimé sublingual', 7),
+    ('3400938201239', 'BUPRENORPHINE VIATRIS 6MG CPR SUBL 7', 'Comprimé sublingual', 7),
+    ('3400936155411', 'CONCERTA LP 18MG CPR 28', 'Comprimé', 28),
+    ('3400936155589', 'CONCERTA LP 36MG CPR 28', 'Comprimé', 28),
+    ('3400930220139', 'FENTANYL 100MCG BGR CP SUB 30X1 NPC VIATRIS', 'Comprimé sublingual', 30),
+    ('3400922303420', 'FENTANYL 100MCG/H VIATRIS D/TRANS 5', 'Dispositif transdermique', 5),
+    ('3400922301938', 'FENTANYL 12MCG/H MYLAN D/TRANS 5', 'Dispositif transdermique', 5),
+    ('3400938149500', 'FENTANYL 12MCG/H SANDOZ D/TRANS 5', 'Dispositif transdermique', 5),
+    ('3400922302300', 'FENTANYL 25MCG/H MYLAN D/TRANS 5', 'Dispositif transdermique', 5),
+    ('3400922302768', 'FENTANYL 50MCG/H MYLAN D/TRANS 5', 'Dispositif transdermique', 5),
+    ('3400922303079', 'FENTANYL 75MCG/H VIATRIS D/TRANS 5', 'Dispositif transdermique', 5),
+    ('3400949914531', 'FENTANYL BGR 50µg/h DISP TRANS B/5 NPC VIATRIS', 'Dispositif transdermique', 5),
+    ('3400949481385', 'MEDIKINET 10mg Gél LM Plq/28', 'Gélule', 28),
+    ('3400949481507', 'MEDIKINET 20mg Gél LM Plq/28', 'Gélule', 28),
+    ('3400949481736', 'MEDIKINET 30mg Gél LM Plq/28', 'Gélule', 28),
+    ('3400949482108', 'MEDIKINET 40mg Gél LM Plq/28', 'Gélule', 28),
+    ('3400949478545', 'MEDIKINET 5mg Gél LM Plq/28', 'Gélule', 28),
+    ('3400937914628', 'METHADONE CHLORHYD 1MG GELU 7', 'Gélule', 7),
+    ('3400933894580', 'METHADONE CHLORHYD 5MG 3ML75', 'Solution buvable', 1),
+    ('3400937914796', 'METHADONE CHLORHYD 5MG GELU 7', 'Gélule', 7),
+    ('3400933894351', 'METHADONE CHLORHYD 10MG 7ML5', 'Solution buvable', 1),
+    ('3400937914857', 'METHADONE CHLORHYD 10MG GELU 7', 'Gélule', 7),
+    ('3400933894412', 'METHADONE CHLORHYD 20MG 15ML', 'Solution buvable', 1),
+    ('3400937914918', 'METHADONE CHLORHYD 20MG GELU 7', 'Gélule', 7),
+    ('3400934004155', 'METHADONE CHLORHYD 40MG 15ML', 'Solution buvable', 1),
+    ('3400938050813', 'METHADONE CHLORHYD 40MG GELU 7', 'Gélule', 7),
+    ('3400934004216', 'METHADONE CHLORHYD 60MG 15ML', 'Solution buvable', 1),
+    ('3400928001535', 'METHYLPHEN MYL PH 36mg Cpr LP Fl/28', 'Comprimé', 28),
+    ('3400930227886', 'METHYLPHENIDATE LP 10MG ARW GEL 28', 'Gélule', 28),
+    ('3400930227893', 'METHYLPHENIDATE LP 20MG ARW GEL 28', 'Gélule', 28),
+    ('3400930227909', 'METHYLPHENIDATE LP 30MG ARW GEL 28', 'Gélule', 28),
+    ('3400930227916', 'METHYLPHENIDATE LP 40MG ARW GEL 28', 'Gélule', 28),
+    ('3400928001825', 'METHYLPHENIDATE LP 54MG VTS CPR28', 'Comprimé', 28),
+    ('3400928001306', 'METHYLPHENIDATE VTS LP 18mg CPR FL 28', 'Comprimé', 28),
+    ('3400934410932', 'MORPHINE 20MG/ML LAV AMP 1ML 10', 'Ampoule injectable', 10),
+    ('3400936905771', 'MORPHINE 40MG/ML AGUET AMP 10ML 10', 'Ampoule injectable', 10),
+    ('3400934291234', 'MORPHINE 50MG/5ML LAV AMP 5ML 10', 'Ampoule injectable', 10),
+    ('3400936911635', 'MORPHINE CHL AGT 100mg/10ml S inj 10Amp NPD', 'Ampoule injectable', 10),
+    ('3400936907553', 'MORPHINE COOPER 10MG/1ML BT10 AMPOULES', 'Ampoule injectable', 10),
+    ('3400934387258', 'ORAMORPH SOL BUV 10MG/5ML BOITE DE 10', 'Solution buvable', 10),
+    ('3400936587281', 'ORAMORPH SOL BUV 20MG/ML 1', 'Solution buvable', 1),
+    ('3400930068571', 'OXYCODONE ARRW 10mg Gél Plq/14', 'Gélule', 14),
+    ('3400930068519', 'OXYCODONE ARRW 5mg Gél Plq/14', 'Gélule', 14),
+    ('3400927789045', 'OXYCODONE BGR LP 30mg Cpr pe Plq/28x1NPC', 'Comprimé', 28),
+    ('3400927889370', 'OXYCODONE LP 10MG VIATRIS CPR 28', 'Comprimé', 28),
+    ('3400930306932', 'OXYCODONE LP 15MG VIATRIS CPR 28X1', 'Comprimé', 28),
+    ('3400927889721', 'OXYCODONE LP 20MG VIATRIS CPR 28', 'Comprimé', 28),
+    ('3400930306949', 'OXYCODONE LP 30MG VIATRIS CPR 28X1', 'Comprimé', 28),
+    ('3400927890031', 'OXYCODONE LP 40mg MYLAN CP 28', 'Comprimé', 28),
+    ('3400927889080', 'OXYCODONE VIATRIS LP cinq MG 28 CP', 'Comprimé', 28),
+    ('3400938042139', 'OXYNORMORO 5MG CPR ORODISP 14CP', 'Comprimé orodispersible', 14),
+    ('3400938042597', 'OXYNORMORO 10MG CPR ORODISP 14 CP', 'Comprimé orodispersible', 14),
+    ('3400938042887', 'OXYNORMORO 20MG CPR ORODISP 14', 'Comprimé orodispersible', 14),
+    ('3400949726165', 'QUASYM LP 10MG GELU BT 28', 'Gélule', 28),
+    ('3400949726226', 'QUASYM LP 20MG GELU BT 28', 'Gélule', 28),
+    ('3400949726745', 'QUASYM LP 30MG GELU BT 28', 'Gélule', 28),
+    ('3400930299944', 'RITALIN 30MG GELULE 30 AET', 'Gélule', 30),
+    ('3400933929404', 'RITALINE 10MG CPR SEC BT 30', 'Comprimé', 30),
+    ('3400941686535', 'RITALINE LP 10MG GELU FL 28', 'Gélule', 28),
+    ('3400936534933', 'RITALINE LP 20MG GELU FL 28', 'Gélule', 28),
+    ('3400933323523', 'SKENAN LP 10MG GELU BT 14', 'Gélule', 14),
+    ('3400933323691', 'SKENAN LP 30MG GELU BT 14', 'Gélule', 14),
+    ('3400933323752', 'SKENAN LP 60MG GELU BT 14', 'Gélule', 14),
+    ('3400933323813', 'SKENAN LP 100MG GELU BT 14', 'Gélule', 14),
+    ('3400933951405', 'SUBUTEX 2MG CPR SUBLING BT 7', 'Comprimé sublingual', 7),
+    ('3400933943998', 'SUBUTEX 8MG CPR SUBLING BT 7', 'Comprimé sublingual', 7),
 ]
 
 COUNT_FIELDS = [
@@ -118,11 +187,11 @@ def init_db():
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
             """
         )
-        if c.execute("SELECT COUNT(*) FROM refs").fetchone()[0] == 0:
-            c.executemany(
-                "INSERT INTO refs(cip,name,form,units_per_box,active,updated_at) VALUES(?,?,?,?,1,?)",
-                [(a, b, f, u, now_iso()) for a, b, f, u in SEED_REFERENCES],
-            )
+        # références de base : ajoutées si absentes, sans écraser les modifications faites sur le PC
+        c.executemany(
+            "INSERT OR IGNORE INTO refs(cip,name,form,units_per_box,active,updated_at) VALUES(?,?,?,?,1,?)",
+            [(a, b, f, u, now_iso()) for a, b, f, u in SEED_REFERENCES],
+        )
 
 
 def daily_backup():
