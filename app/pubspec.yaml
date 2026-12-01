@@ -1,13 +1,15 @@
 name: inventaire_stups
 description: Inventaire des stupéfiants - fonctionne hors ligne, synchronisation avec le PC de la pharmacie.
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
 
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   sqflite: ^2.3.3
   path: ^1.9.0

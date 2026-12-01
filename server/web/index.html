@@ -41,6 +41,11 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 .side{padding:16px;display:flex;flex-direction:column;gap:12px}
 .hint{font-size:12px;color:var(--muted)}
 .hide{display:none}
+.brand{font-weight:800;font-size:13px;letter-spacing:.01em;white-space:nowrap}
+.brand span:nth-child(odd){color:var(--pri)}.brand span:nth-child(even){color:var(--warn)}
+.last{background:var(--priBg,#E0EEF7);color:#0B4566;border-radius:10px;padding:10px 14px;font-weight:600;margin-bottom:14px}
+.topo{white-space:pre-wrap;font-size:13px;line-height:1.5;background:#F9FAFB;border:1px solid var(--line);border-radius:8px;padding:12px;margin:8px 0 0}
+details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:10px;align-items:center;list-style:none}
 .msg{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px}
 @media print{header,.bar,.noprint{display:none}body{background:#fff}}
 </style>
@@ -49,10 +54,11 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 <header>
 <div class="wrap top">
 <div><h1>Inventaire stupéfiants · Poste de consultation</h1><div class="sub" id="addr"></div></div>
-<div class="status" id="status">Serveur actif</div>
+<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div class="status" id="status">Serveur actif</div><div class="brand" id="brand"></div></div>
 </div>
 <div class="wrap"><nav id="nav">
 <button data-t="hist" class="on">Historique</button>
+<button data-t="topos">Topos d'inventaire</button>
 <button data-t="ecarts">Écarts en cours <span class="badge hide" id="nbEcarts"></span></button>
 <button data-t="rot">Faibles rotations</button>
 <button data-t="refs">Références</button>
@@ -62,14 +68,24 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 <main class="wrap">
 
 <section id="t-hist">
+<div class="last" id="lastInv">Dernier inventaire : —</div>
 <div class="bar">
 <div class="f" style="flex:1 1 240px"><label for="q">Dénomination ou CIP</label><input id="q" placeholder="ex. OXYCODONE"></div>
 <div class="f"><label for="days">Période</label><select id="days"><option value="30">30 derniers jours</option><option value="90" selected>90 derniers jours</option><option value="365">12 mois</option><option value="">Tout</option></select></div>
+<div class="f"><label for="hDate">Date précise</label><input type="date" id="hDate"></div>
 <div class="f"><label for="res">Résultat</label><select id="res"><option value="">Tous</option><option value="CONFORME">Conforme</option><option value="ECART">Écart</option><option value="SANSTHEO">Sans théo</option></select></div>
 <div class="f"><label for="typ">Type</label><select id="typ"><option value="">Tous</option><option value="RECEPTION">Réception</option><option value="ROTATION">Faible rotation</option><option value="ECART">Contrôle d'écart</option></select></div>
 <button class="b" id="csv">Exporter CSV</button>
 </div>
 <div class="card tbl"><table><thead><tr><th>Date</th><th>Type</th><th>Référence</th><th>Théo</th><th>Compté</th><th>Détail</th><th>Résultat</th><th>Collaborateur</th><th>Lot · Exp</th><th>Commentaire</th></tr></thead><tbody id="histBody"></tbody></table></div>
+</section>
+
+<section id="t-topos" class="hide">
+<div class="bar">
+<div class="f" style="flex:1 1 240px"><label for="tq">Dénomination ou collaborateur</label><input id="tq" placeholder="ex. FENTANYL"></div>
+<div class="f"><label for="tDate">Date</label><input type="date" id="tDate"></div>
+</div>
+<div id="topoList"></div>
 </section>
 
 <section id="t-ecarts" class="hide">
@@ -153,7 +169,23 @@ document.querySelectorAll("#nav button").forEach(b => b.onclick = () => {
   load(b.dataset.t);
 });
 
-function histQuery(){ const p = new URLSearchParams({q:$("q").value, days:$("days").value, result:$("res").value, type:$("typ").value}); return p.toString(); }
+function histQuery(){ const d=$("hDate").value; const p = new URLSearchParams({q:$("q").value, days: d ? "" : $("days").value, date:d, result:$("res").value, type:$("typ").value}); return p.toString(); }
+async function loadLast(){
+  const l = await api("/api/last");
+  $("lastInv").textContent = l.counted_at ? `Dernier inventaire : ${fmtDate(l.counted_at)} · ${l.collaborator} · ${typeLabel[l.session_type]||l.session_type}` : "Aucun inventaire enregistré pour l'instant";
+}
+async function loadTopos(){
+  const p = new URLSearchParams({q:$("tq").value, date:$("tDate").value});
+  const rows = await api("/api/sessions?"+p);
+  $("topoList").innerHTML = rows.length ? rows.map((r,i) => `<details class="card"><summary>
+    <b>${fmtDate(r.date)}</b><span>${typeLabel[r.type]||esc(r.type)}</span><span>${esc(r.collaborator)}</span>
+    <span class="hint">${r.n} réf.</span>${r.ecarts? `<span class="chip ECART">${r.ecarts} ECART</span>`:'<span class="chip CONFORME">CONFORME</span>'}</summary>
+    <div class="topo" id="topo${i}">${esc(r.topo)}</div>
+    <button class="b" style="margin-top:8px" onclick="copyTopo(${i})">Copier le topo</button></details>`).join("")
+    : '<div class="card empty">Aucun inventaire trouvé.</div>';
+}
+window.copyTopo = (i) => { navigator.clipboard?.writeText($("topo"+i).textContent).then(()=>toast("Topo copié"), ()=>toast("Copie impossible : sélectionnez le texte")); };
+["tq","tDate"].forEach(id => $(id).addEventListener(id==="tq"?"input":"change", loadTopos));
 async function loadHist(){
   const rows = await api("/api/counts?"+histQuery());
   $("histBody").innerHTML = rows.length ? rows.map(c => `<tr>
@@ -164,7 +196,7 @@ async function loadHist(){
     <td>${esc(c.collaborator)}</td><td style="white-space:nowrap" class="hint">${esc(c.lot||"—")} · ${esc(c.exp||"—")}</td><td>${esc(c.comment||"—")}</td></tr>`).join("")
     : `<tr><td colspan="10" class="empty">Aucun inventaire trouvé.</td></tr>`;
 }
-["q","days","res","typ"].forEach(id => $(id).addEventListener(id==="q"?"input":"change", loadHist));
+["q","days","hDate","res","typ"].forEach(id => $(id).addEventListener(id==="q"?"input":"change", loadHist));
 $("csv").onclick = () => location.href = "/api/export.csv?"+histQuery();
 
 let ecRows = [];
@@ -226,12 +258,12 @@ async function loadCfg(){
 window.delCollab = async (n) => { await api("/api/collaborators/"+n,{method:"DELETE"}); loadCfg(); };
 $("addCollab").onclick = async () => { const f=$("newFirst").value.trim(); if(!f) return; await api("/api/collaborators",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({first:f,last:$("newLast").value})}); $("newFirst").value=""; $("newLast").value=""; loadCfg(); };
 
-function load(t){ ({hist:loadHist, ecarts:loadEcarts, rot:loadRot, refs:loadRefs, cfg:loadCfg})[t]().catch(e => toast("Erreur : "+e.message)); }
+function load(t){ ({hist:()=>{loadLast(); return loadHist();}, topos:loadTopos, ecarts:loadEcarts, rot:loadRot, refs:loadRefs, cfg:loadCfg})[t]().catch(e => toast("Erreur : "+e.message)); }
 async function heartbeat(){
-  try { const i = await api("/api/info"); $("addr").textContent = "Adresse pour les smartphones : "+i.url; $("status").textContent="Serveur actif"; loadEcarts(); }
+  try { const i = await api("/api/info"); $("brand").innerHTML = (i.brand||[]).map(w=>`<span>${esc(w)}</span>`).join(""); $("brand").title = "v"+i.version; $("addr").textContent = "Adresse pour les smartphones : "+i.url; $("status").textContent="Serveur actif"; loadEcarts(); }
   catch(e){ $("status").textContent="Serveur arrêté"; $("status").style.background="var(--kobg)"; $("status").style.color="var(--ko)"; }
 }
-heartbeat(); setInterval(heartbeat, 30000); loadHist();
+heartbeat(); setInterval(heartbeat, 30000); loadLast(); loadHist();
 </script>
 </body>
 </html>

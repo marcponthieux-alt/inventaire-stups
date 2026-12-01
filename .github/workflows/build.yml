@@ -64,6 +64,44 @@ jobs:
           python-version: '3.12'
       - run: pip install pyinstaller segno
       - run: pyinstaller --onefile --console --name InventaireStups-Serveur --add-data "web;web" server.py
+      - name: Test du programme PC tel que livré (.exe)
+        shell: pwsh
+        run: |
+          $env:INVENTAIRE_PORT = "8799"
+          $p = Start-Process -FilePath "dist\InventaireStups-Serveur.exe" -ArgumentList "--no-browser" -PassThru `
+               -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $base = "http://127.0.0.1:8799"
+          $ok = $false
+          for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
+            Start-Sleep -Seconds 1
+            try { $info = Invoke-RestMethod "$base/api/info"; $ok = $true } catch {}
+          }
+          try {
+            if (-not $ok) { throw "Le serveur ne demarre pas" }
+            $page = Invoke-WebRequest "$base/" -UseBasicParsing
+            if ($page.StatusCode -ne 200 -or $page.Content -notmatch "Poste de consultation") { throw "Page de consultation absente" }
+            $qr = Invoke-WebRequest "$base/qr.svg" -UseBasicParsing
+            if ($qr.StatusCode -ne 200) { throw "QR code indisponible" }
+            $body = @'
+          {"device":"ci","collaborators":["Test Ci."],
+           "counts":[{"id":"ci_1","session_id":"ci","session_type":"RECEPTION","counted_at":"2026-12-01T08:00:00","collaborator":"Test Ci.","cip":"3400922301938","name":"FENTANYL 12","units_per_box":5,"theo":39,"boxes":7,"units":3,"total":38,"result":"ECART","comment":"test","off_list":0}],
+           "sessions":[{"id":"ci","type":"RECEPTION","collaborator":"Test Ci.","started_at":"2026-12-01T07:55:00","finished_at":"2026-12-01T08:01:00","topo":"#INV_RECEPTION test","device":"ci"}]}
+          '@
+            $sync = Invoke-RestMethod -Method Post -Uri "$base/api/sync" -Body $body -ContentType "application/json"
+            if ($sync.references.Count -lt 13) { throw "References absentes" }
+            $ec = Invoke-RestMethod "$base/api/ecarts"
+            if (@($ec).Count -ne 1) { throw "Ecarts en cours incorrects" }
+            $se = Invoke-RestMethod "$base/api/sessions"
+            if (@($se).Count -ne 1) { throw "Topos absents" }
+            $csv = Invoke-WebRequest "$base/api/export.csv" -UseBasicParsing
+            if ($csv.StatusCode -ne 200) { throw "Export CSV en erreur" }
+            if (-not (Test-Path "dist\donnees\inventaire.sqlite")) { throw "Base de donnees non creee" }
+            Write-Host "Programme PC OK - version $($info.version)"
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Get-Content out.txt, err.txt -ErrorAction SilentlyContinue
+            Remove-Item -Recurse -Force "dist\donnees" -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: exe

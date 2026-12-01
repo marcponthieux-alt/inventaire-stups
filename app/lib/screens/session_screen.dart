@@ -245,10 +245,15 @@ class _SummaryScreenState extends State<SummaryScreen> {
   @override
   void initState() {
     super.initState();
-    LocalDb.instance.countsForSession(widget.sessionId).then((v) {
-      if (mounted) setState(() => _counts = v);
-    });
-    _doSync();
+    _init();
+  }
+
+  Future<void> _init() async {
+    final v = await LocalDb.instance.countsForSession(widget.sessionId);
+    if (!mounted) return;
+    setState(() => _counts = v);
+    await LocalDb.instance.saveTopo(widget.sessionId, _text());
+    await _doSync();
   }
 
   Future<void> _doSync() async {

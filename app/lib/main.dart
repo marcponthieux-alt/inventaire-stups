@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'db.dart';
 import 'screens/home_screen.dart';
@@ -20,6 +21,13 @@ class InventaireApp extends StatelessWidget {
         title: 'Inventaire stupéfiants',
         debugShowCheckedModeBanner: false,
         theme: appTheme(),
+        locale: const Locale('fr', 'FR'),
+        supportedLocales: const [Locale('fr', 'FR')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
         home: const HomeScreen(),
       );
 }

@@ -239,6 +239,8 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 12),
           const Text('Fonctionne sans internet · envoi au PC par le Wi-Fi de l\'officine',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: C.muted)),
+          const SizedBox(height: 10),
+          const Center(child: BrandMark()),
         ]),
       ),
     );

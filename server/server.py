@@ -19,7 +19,8 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
+BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
 PORT = int(os.environ.get("INVENTAIRE_PORT", "8765"))
 
 if getattr(sys, "frozen", False):
@@ -29,7 +30,25 @@ else:
     APP_DIR = os.path.dirname(os.path.abspath(__file__))
     RES_DIR = APP_DIR
 
-DATA_DIR = os.environ.get("INVENTAIRE_DATA", os.path.join(APP_DIR, "donnees"))
+def _pick_data_dir():
+    """Dossier « donnees » à côté du programme ; s'il n'est pas modifiable
+    (ex. programme placé dans Program Files), repli dans le profil utilisateur."""
+    if os.environ.get("INVENTAIRE_DATA"):
+        return os.environ["INVENTAIRE_DATA"]
+    candidate = os.path.join(APP_DIR, "donnees")
+    try:
+        os.makedirs(candidate, exist_ok=True)
+        test = os.path.join(candidate, ".ecriture")
+        with open(test, "w") as f:
+            f.write("ok")
+        os.remove(test)
+        return candidate
+    except OSError:
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "".join(BRAND), "donnees")
+
+
+DATA_DIR = _pick_data_dir()
 DB_PATH = os.path.join(DATA_DIR, "inventaire.sqlite")
 BACKUP_DIR = os.path.join(DATA_DIR, "sauvegardes")
 
@@ -85,6 +104,9 @@ def init_db():
                 serial TEXT, comment TEXT, off_list INTEGER, device TEXT, received_at TEXT);
             CREATE INDEX IF NOT EXISTS counts_cip ON counts(cip, counted_at);
             CREATE TABLE IF NOT EXISTS collaborators (name TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS sessions (
+                id TEXT PRIMARY KEY, type TEXT, collaborator TEXT, started_at TEXT,
+                finished_at TEXT, topo TEXT, device TEXT, received_at TEXT);
             CREATE TABLE IF NOT EXISTS proposals (
                 id TEXT PRIMARY KEY, kind TEXT, cips TEXT, created_at TEXT, consumed_at TEXT);
             """
@@ -200,6 +222,13 @@ def sync(payload):
         for name in payload.get("collaborators", []):
             if name and name.strip():
                 c.execute("INSERT OR IGNORE INTO collaborators(name) VALUES(?)", (name.strip(),))
+        for se in payload.get("sessions", []):
+            c.execute(
+                "INSERT OR REPLACE INTO sessions(id,type,collaborator,started_at,finished_at,topo,device,received_at)"
+                " VALUES(?,?,?,?,?,?,?,?)",
+                (se.get("id"), se.get("type"), se.get("collaborator"), se.get("started_at"),
+                 se.get("finished_at"), se.get("topo"), se.get("device"), now_iso()),
+            )
         for pid in payload.get("consumed", []):
             c.execute("UPDATE proposals SET consumed_at=? WHERE id=? AND consumed_at IS NULL", (now_iso(), pid))
         return {
@@ -234,8 +263,86 @@ def search_counts(c, qs):
     if days.isdigit():
         q += " AND counted_at >= ?"
         args.append((datetime.now() - timedelta(days=int(days))).strftime("%Y-%m-%d"))
+    day = (qs.get("date") or [""])[0]
+    if len(day) == 10:
+        q += " AND substr(counted_at,1,10) = ?"
+        args.append(day)
     q += " ORDER BY counted_at DESC LIMIT 2000"
     return [dict(r) for r in c.execute(q, args)]
+
+
+TYPE_TAGS = {"RECEPTION": "#INV_RECEPTION", "ROTATION": "#INV_ROTATION", "ECART": "#INV_ECART"}
+
+
+def fmt_dt(iso):
+    return "%s/%s/%s %s" % (iso[8:10], iso[5:7], iso[0:4], iso[11:16]) if iso and len(iso) >= 16 else (iso or "")
+
+
+def build_topo(stype, collaborator, counts):
+    """Topo reconstitué depuis les comptages (inventaires sans topo enregistré)."""
+    n = {"CONFORME": 0, "ECART": 0, "SANSTHEO": 0}
+    for c in counts:
+        n[c["result"]] = n.get(c["result"], 0) + 1
+    when = counts[-1]["counted_at"] if counts else ""
+    lines = ["%s %s" % (TYPE_TAGS.get(stype, "#INVENTAIRE"), fmt_dt(when)),
+             "Par : %s · %d réf." % (collaborator, len(counts))]
+    parts = ["%d #CONFORME" % n["CONFORME"], "%d #ECART" % n["ECART"]]
+    if n["SANSTHEO"]:
+        parts.append("%d #SANSTHEO" % n["SANSTHEO"])
+    lines += ["BILAN : " + " · ".join(parts), ""]
+    order = {"ECART": 0, "SANSTHEO": 1, "CONFORME": 2}
+    for c in sorted(counts, key=lambda x: order.get(x["result"], 3)):
+        upb = c["units_per_box"] or 1
+        dec = "%d bt + %d u" % (c["total"] // upb, c["total"] % upb)
+        hl = " (hors liste)" if c["off_list"] else ""
+        if c["result"] == "CONFORME":
+            lines.append("✅ #CONFORME %s%s : %d u (%s)" % (c["name"], hl, c["total"], dec))
+        elif c["result"] == "ECART":
+            d = c["total"] - c["theo"]
+            lines.append("❌ #ECART %s%s : %d u / théo %d (%s%d)" % (c["name"], hl, c["total"], c["theo"], "+" if d > 0 else "", d))
+        else:
+            lines.append("⚪ #SANSTHEO %s%s : %d u (%s)" % (c["name"], hl, c["total"], dec))
+        if c["comment"]:
+            lines.append("     « %s »" % c["comment"])
+    return "\n".join(lines)
+
+
+def list_sessions(c, qs):
+    """Inventaires (un par séance) avec leur topo, du plus récent au plus ancien."""
+    by = {}
+    for r in c.execute("SELECT * FROM counts ORDER BY counted_at"):
+        by.setdefault(r["session_id"], []).append(dict(r))
+    stored = {r["id"]: dict(r) for r in c.execute("SELECT * FROM sessions")}
+    out = []
+    for sid in set(by) | set(stored):
+        cnts = by.get(sid, [])
+        st = stored.get(sid) or {}
+        first = cnts[0] if cnts else {}
+        stype = st.get("type") or first.get("session_type", "")
+        collab = st.get("collaborator") or first.get("collaborator", "")
+        when = st.get("finished_at") or (cnts[-1]["counted_at"] if cnts else "")
+        out.append({
+            "id": sid, "type": stype, "collaborator": collab, "date": when,
+            "n": len(cnts),
+            "ecarts": sum(1 for x in cnts if x["result"] == "ECART"),
+            "topo": st.get("topo") or build_topo(stype, collab, cnts),
+            "names": " ".join(x["name"] for x in cnts),
+        })
+    text = ((qs.get("q") or [""])[0]).strip().upper()
+    day = (qs.get("date") or [""])[0]
+    if text:
+        out = [o for o in out if text in o["names"].upper() or text in (o["collaborator"] or "").upper()]
+    if len(day) == 10:
+        out = [o for o in out if (o["date"] or "")[:10] == day]
+    out.sort(key=lambda o: o["date"] or "", reverse=True)
+    for o in out:
+        o.pop("names")
+    return out[:500]
+
+
+def last_inventory(c):
+    r = c.execute("SELECT counted_at, collaborator, session_type FROM counts ORDER BY counted_at DESC LIMIT 1").fetchone()
+    return dict(r) if r else None
 
 
 def import_csv(text):
@@ -339,7 +446,7 @@ class Handler(BaseHTTPRequestHandler):
                 with open(os.path.join(RES_DIR, "web", "index.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
             if u.path == "/api/info":
-                return self._send(200, {"app": "inventaire-stups", "version": VERSION,
+                return self._send(200, {"app": "inventaire-stups", "version": VERSION, "brand": BRAND,
                                         "url": server_url(), "time": now_iso()})
             if u.path == "/qr.svg":
                 svg = qr_svg(server_url())
@@ -349,6 +456,10 @@ class Handler(BaseHTTPRequestHandler):
             with db() as c:
                 if u.path == "/api/counts":
                     return self._send(200, search_counts(c, qs))
+                if u.path == "/api/sessions":
+                    return self._send(200, list_sessions(c, qs))
+                if u.path == "/api/last":
+                    return self._send(200, last_inventory(c) or {})
                 if u.path == "/api/ecarts":
                     return self._send(200, open_ecarts(c))
                 if u.path == "/api/rotations":
@@ -423,12 +534,17 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     init_db()
     daily_backup()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     url = server_url()
     print("=" * 60)
-    print(" INVENTAIRE STUPEFIANTS - serveur local  v" + VERSION)
+    print(" " + "".join(BRAND) + " - serveur local  v" + VERSION)
     print("=" * 60)
     print(" Adresse a saisir dans les smartphones :  " + url)
     print(" Consultation sur ce PC :                 http://localhost:%d" % PORT)

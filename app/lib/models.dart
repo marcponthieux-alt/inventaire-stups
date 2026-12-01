@@ -221,7 +221,8 @@ String fmtDateTime(String iso) {
   return '${iso.substring(8, 10)}/${iso.substring(5, 7)}/${iso.substring(0, 4)} ${iso.substring(11, 16)}';
 }
 
-String fmtDate(String iso) => iso.length < 10 ? iso : fmtDateTime(iso).substring(0, 10);
+String fmtDate(String iso) =>
+    iso.length < 10 ? iso : '${iso.substring(8, 10)}/${iso.substring(5, 7)}/${iso.substring(0, 4)}';
 
 /// 39 unités, 5 par boîte -> "7 bt + 4 u"
 String decomp(int total, int upb) {

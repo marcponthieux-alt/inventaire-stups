@@ -176,3 +176,20 @@ void toast(BuildContext context, String msg) {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating));
 }
+
+/// Nom de la gamme : un mot par couleur, accolés sans espace.
+const brandWords = ['Alice', 'Inventaire', 'Stup'];
+
+class BrandMark extends StatelessWidget {
+  final double size;
+  const BrandMark({super.key, this.size = 13});
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+        TextSpan(children: [
+          for (var i = 0; i < brandWords.length; i++)
+            TextSpan(text: brandWords[i], style: TextStyle(color: i.isEven ? C.pri : C.warn)),
+        ]),
+        style: TextStyle(fontSize: size, fontWeight: FontWeight.w800),
+      );
+}

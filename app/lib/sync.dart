@@ -58,12 +58,14 @@ class SyncService {
       final counts = await dbi.unsyncedCounts();
       final refs = await dbi.dirtyRefs();
       final consumed = await dbi.usedUnreportedProposals();
+      final sessions = await dbi.unsyncedSessions();
       final body = jsonEncode({
         'device': Prefs.device,
         'counts': counts.map((c) => c.toMap()).toList(),
         'references': refs.map((r) => r.toMap()).toList(),
         'collaborators': await dbi.collaborators(),
         'consumed': consumed,
+        'sessions': sessions.map((x) => {...x, 'device': Prefs.device}).toList(),
       });
       final resp = await http
           .post(Uri.parse('$base/api/sync'), headers: {'Content-Type': 'application/json'}, body: body)
@@ -71,6 +73,7 @@ class SyncService {
       if (resp.statusCode != 200) return SyncResult(false, 'Erreur du PC (${resp.statusCode})');
       final state = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
       await dbi.applyServerState(state, counts.map((c) => c.id).toList(), consumed);
+      await dbi.markSessionsSynced(sessions.map((x) => x['id'] as String).toList());
       await Prefs.setLastSync(DateTime.now().toIso8601String());
       return SyncResult(true, counts.isEmpty ? 'À jour avec le PC' : '${counts.length} comptage(s) envoyé(s) au PC');
     } on TimeoutException {

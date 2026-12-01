@@ -18,7 +18,13 @@ class LocalDb {
 
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), 'inventaire.db');
-    return openDatabase(path, version: 1, onCreate: (d, v) async {
+    return openDatabase(path, version: 2, onUpgrade: (d, oldV, newV) async {
+      if (oldV < 2) {
+        await d.execute('ALTER TABLE sessions ADD COLUMN topo TEXT');
+        await d.execute('ALTER TABLE sessions ADD COLUMN finished_at TEXT');
+        await d.execute('ALTER TABLE sessions ADD COLUMN synced INTEGER DEFAULT 0');
+      }
+    }, onCreate: (d, v) async {
       await d.execute('''CREATE TABLE refs(cip TEXT PRIMARY KEY, name TEXT, form TEXT,
           units_per_box INTEGER, active INTEGER, dirty INTEGER DEFAULT 0)''');
       await d.execute('''CREATE TABLE counts(id TEXT PRIMARY KEY, session_id TEXT, session_type TEXT,
@@ -28,7 +34,8 @@ class LocalDb {
       await d.execute('CREATE INDEX counts_cip ON counts(cip, counted_at)');
       await d.execute('CREATE TABLE collaborators(name TEXT PRIMARY KEY)');
       await d.execute('''CREATE TABLE sessions(id TEXT PRIMARY KEY, type TEXT, started_at TEXT,
-          collaborator TEXT, items TEXT, finished INTEGER DEFAULT 0, proposal_id TEXT)''');
+          collaborator TEXT, items TEXT, finished INTEGER DEFAULT 0, proposal_id TEXT,
+          topo TEXT, finished_at TEXT, synced INTEGER DEFAULT 0)''');
       await d.execute('''CREATE TABLE proposals(id TEXT PRIMARY KEY, kind TEXT, cips TEXT,
           created_at TEXT, used INTEGER DEFAULT 0, reported INTEGER DEFAULT 0)''');
       for (final r in _seed) {
@@ -104,7 +111,7 @@ class LocalDb {
     return (r.first['n'] as num).toInt();
   }
 
-  Future<List<CountRecord>> history({String query = '', String? result, int limit = 500}) async {
+  Future<List<CountRecord>> history({String query = '', String? result, String? day, int limit = 500}) async {
     final d = await db;
     final where = <String>[];
     final args = <Object>[];
@@ -115,6 +122,10 @@ class LocalDb {
     if (result != null) {
       where.add('result = ?');
       args.add(result);
+    }
+    if (day != null) {
+      where.add('substr(counted_at, 1, 10) = ?');
+      args.add(day);
     }
     final rows = await d.query('counts',
         where: where.isEmpty ? null : where.join(' AND '),
@@ -212,7 +223,42 @@ class LocalDb {
 
   Future<void> finishSession(String id) async {
     final d = await db;
-    await d.update('sessions', {'finished': 1}, where: 'id = ?', whereArgs: [id]);
+    await d.update('sessions', {'finished': 1, 'finished_at': nowIso()}, where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Enregistre le topo de fin d'inventaire (envoyé au PC à la synchronisation).
+  Future<void> saveTopo(String id, String topo) async {
+    final d = await db;
+    await d.update('sessions', {'topo': topo, 'synced': 0}, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<List<Map<String, dynamic>>> unsyncedSessions() async {
+    final d = await db;
+    final rows = await d.query('sessions', where: 'finished = 1 AND topo IS NOT NULL AND synced = 0');
+    return rows
+        .map((r) => {
+              'id': r['id'],
+              'type': r['type'],
+              'collaborator': r['collaborator'],
+              'started_at': r['started_at'],
+              'finished_at': r['finished_at'],
+              'topo': r['topo'],
+            })
+        .toList();
+  }
+
+  Future<void> markSessionsSynced(List<String> ids) async {
+    final d = await db;
+    for (final id in ids) {
+      await d.update('sessions', {'synced': 1}, where: 'id = ?', whereArgs: [id]);
+    }
+  }
+
+  /// Dernier comptage enregistré (tous téléphones confondus après synchro).
+  Future<CountRecord?> lastCount() async {
+    final d = await db;
+    final rows = await d.query('counts', orderBy: 'counted_at DESC', limit: 1);
+    return rows.isEmpty ? null : CountRecord.fromMap(rows.first);
   }
 
   Future<void> deleteSession(String id) async {

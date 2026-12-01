@@ -14,7 +14,27 @@ class HistoryScreen extends StatefulWidget {
 class _HistoryScreenState extends State<HistoryScreen> {
   String _q = '';
   String? _result;
+  DateTime? _day;
+  CountRecord? _last;
   List<CountRecord> _rows = [];
+
+  String? get _dayIso => _day == null
+      ? null
+      : '${_day!.year}-${_day!.month.toString().padLeft(2, '0')}-${_day!.day.toString().padLeft(2, '0')}';
+
+  Future<void> _pickDay() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _day ?? now,
+      firstDate: DateTime(2024),
+      lastDate: now,
+      helpText: 'Inventaires du…',
+    );
+    if (d == null) return;
+    _day = d;
+    _load();
+  }
 
   @override
   void initState() {
@@ -23,8 +43,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Future<void> _load() async {
-    final r = await LocalDb.instance.history(query: _q, result: _result);
-    if (mounted) setState(() => _rows = r);
+    final r = await LocalDb.instance.history(query: _q, result: _result, day: _dayIso);
+    final last = await LocalDb.instance.lastCount();
+    if (mounted) {
+      setState(() {
+        _rows = r;
+        _last = last;
+      });
+    }
   }
 
   @override
@@ -44,6 +70,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
       appBar: AppBar(title: const Text('Historique des contrôles')),
       body: SafeArea(
         child: Column(children: [
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: C.priBg, borderRadius: BorderRadius.circular(10)),
+            child: Text(
+              _last == null
+                  ? 'Aucun inventaire enregistré pour l\'instant'
+                  : 'Dernier inventaire : ${fmtDateTime(_last!.countedAt)}\n${_last!.collaborator} · ${SessionType.label(_last!.sessionType)}',
+              style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0B4566)),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: TextField(
@@ -58,6 +96,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: _day == null
+                    ? ActionChip(avatar: const Icon(Icons.calendar_today, size: 16), label: const Text('Date'), onPressed: _pickDay)
+                    : InputChip(
+                        avatar: const Icon(Icons.calendar_today, size: 16),
+                        label: Text(fmtDate(_dayIso!)),
+                        selected: true,
+                        onPressed: _pickDay,
+                        onDeleted: () {
+                          _day = null;
+                          _load();
+                        },
+                      ),
+              ),
               filter('Tous', null),
               filter('Écarts', Result.ecart),
               filter('Conformes', Result.conforme),

@@ -1,9 +1,9 @@
-# Inventaire stupéfiants
+# Inventaire stupéfiants · AliceInventaireStup
 
 Application d'inventaire des stupéfiants pour l'officine :
 
 - **Smartphones Android** : inventaire hors ligne (photo de la feuille A4, scan DataMatrix, saisie boîtes + unités, code couleur rouge/vert, commentaire, résumé WhatsApp).
-- **PC Windows** : petit serveur local qui centralise les inventaires et une page de consultation (historique, écarts en cours, faibles rotations, références, collaborateurs).
+- **PC Windows** : petit serveur local qui centralise les inventaires et une page de consultation (historique avec recherche par date, topos de fin d'inventaire, écarts en cours, faibles rotations, références, collaborateurs).
 
 Aucune donnée ne quitte l'officine : les téléphones envoient leurs inventaires au PC par le Wi-Fi local. Les collaborateurs sont enregistrés sous la forme « Prénom + 2 lettres du nom ».
 
@@ -18,7 +18,7 @@ Dernière version : onglet **Releases** du dépôt (`InventaireStups.apk` et `In
    - Windows SmartScreen peut afficher « Windows a protégé votre ordinateur » : cliquez **Informations complémentaires → Exécuter quand même**.
    - Si le pare-feu demande une autorisation : cochez **Réseaux privés** et validez.
 3. Laissez cette fenêtre ouverte pendant la journée. Pour un démarrage automatique : placez un raccourci de l'exe dans le dossier `shell:startup` (Win+R → `shell:startup`).
-4. Les données sont dans le sous-dossier `donnees\` (base + sauvegarde quotidienne automatique, 60 jours conservés).
+4. Les données sont dans le sous-dossier `donnees\` (base + sauvegarde quotidienne automatique, 60 jours conservés). Si ce dossier n'est pas modifiable (programme placé dans « Program Files »), elles vont dans `%LOCALAPPDATA%\AliceInventaireStup\donnees`.
 
 Conseil : donnez au PC une **adresse IP fixe** sur la box/le routeur, sinon l'adresse peut changer et il faudra la ressaisir dans les téléphones.
 
