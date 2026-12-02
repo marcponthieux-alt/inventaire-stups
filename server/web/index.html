@@ -80,7 +80,7 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <div class="f"><label for="typ">Type</label><select id="typ"><option value="">Tous</option><option value="RECEPTION">Réception</option><option value="ROTATION">Faible rotation</option><option value="ECART">Contrôle d'écart</option><option value="LIBRE">Inventaire libre</option></select></div>
 <button class="b" id="csv">Exporter CSV</button>
 </div>
-<div class="card tbl"><table><thead><tr><th>Date</th><th>Type</th><th>Référence</th><th>Théo</th><th>Compté</th><th>Détail</th><th>Résultat</th><th>Collaborateur</th><th>Lot · Exp</th><th>Commentaire</th></tr></thead><tbody id="histBody"></tbody></table></div>
+<div class="card tbl"><table><thead><tr><th>Date</th><th>Type</th><th>Référence</th><th>Théo</th><th>Compté</th><th>Détail</th><th>Résultat</th><th>Collaborateur</th><th>Commentaire</th></tr></thead><tbody id="histBody"></tbody></table></div>
 </section>
 
 <section id="t-topos" class="hide">
@@ -280,8 +280,8 @@ async function loadHist(){
     <td><b>${esc(c.name)}</b>${c.off_list? ' <span class="hint">(hors liste)</span>':''}</td>
     <td class="n">${c.theo ?? "—"}</td><td class="n"><b>${c.total}</b></td><td style="white-space:nowrap">${detail(c)}</td>
     <td><span class="chip ${c.result}">${resLabel[c.result]||c.result}</span>${c.result==="ECART"? ` <b style="color:var(--ko)">${c.total-c.theo>0?"+":""}${c.total-c.theo}</b>`:""}</td>
-    <td>${esc(c.collaborator)}</td><td style="white-space:nowrap" class="hint">${esc(c.lot||"—")} · ${esc(c.exp||"—")}</td><td>${esc(c.comment||"—")}</td></tr>`).join("")
-    : `<tr><td colspan="10" class="empty">Aucun inventaire trouvé.</td></tr>`;
+    <td>${esc(c.collaborator)}</td><td>${esc(c.comment||"—")}</td></tr>`).join("")
+    : `<tr><td colspan="9" class="empty">Aucun inventaire trouvé.</td></tr>`;
 }
 ["q","days","hDate","res","typ"].forEach(id => $(id).addEventListener(id==="q"?"input":"change", loadHist));
 $("csv").onclick = () => location.href = "/api/export.csv?"+histQuery();

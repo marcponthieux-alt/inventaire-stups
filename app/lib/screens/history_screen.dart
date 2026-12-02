@@ -147,8 +147,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
                               '${d != null && d != 0 ? ' · écart ${d > 0 ? '+' : ''}$d' : ''}',
                               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                             ),
-                            if (c.lot.isNotEmpty || c.exp.isNotEmpty)
-                              Text('Lot ${c.lot} · Exp ${c.exp}', style: const TextStyle(fontSize: 12, color: C.muted)),
                             if (c.comment.isNotEmpty)
                               Text('« ${c.comment} »', style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic)),
                           ]),

@@ -18,7 +18,7 @@ class LocalDb {
 
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), 'inventaire.db');
-    return openDatabase(path, version: 4, onUpgrade: (d, oldV, newV) async {
+    return openDatabase(path, version: 5, onUpgrade: (d, oldV, newV) async {
       if (oldV < 2) {
         await d.execute('ALTER TABLE sessions ADD COLUMN topo TEXT');
         await d.execute('ALTER TABLE sessions ADD COLUMN finished_at TEXT');
@@ -30,6 +30,10 @@ class LocalDb {
       if (oldV < 4) {
         await d.execute('ALTER TABLE sessions ADD COLUMN stocks TEXT');
         await d.execute(_photosTable);
+      }
+      if (oldV < 5) {
+        // lot, péremption et n° de série : ne sont plus conservés
+        await d.execute("UPDATE counts SET lot = '', exp = '', serial = ''");
       }
     }, onCreate: (d, v) async {
       await d.execute('''CREATE TABLE refs(cip TEXT PRIMARY KEY, name TEXT, form TEXT,

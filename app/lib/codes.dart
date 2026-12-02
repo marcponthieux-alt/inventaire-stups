@@ -1,12 +1,9 @@
 // Lecture des codes des boîtes : DataMatrix GS1 (tranche) et EAN-13 (CIP13).
 
+/// Seul le CIP est retenu : lot, péremption et numéro de série ne sont ni conservés ni transmis.
 class BoxCode {
   final String cip;
-  final String lot;
-  final String exp; // MM/AAAA
-  final String serial;
-
-  const BoxCode({required this.cip, this.lot = '', this.exp = '', this.serial = ''});
+  const BoxCode({required this.cip});
 }
 
 /// Vérifie la clé de contrôle d'un code EAN-13 / CIP13.
@@ -85,7 +82,7 @@ BoxCode? parseBoxCode(String raw) {
   }
   if (gtin.length != 14) return null;
   final cip = gtin.startsWith('0') ? gtin.substring(1) : gtin;
-  return BoxCode(cip: cip, lot: lot, exp: exp, serial: serial);
+  return BoxCode(cip: cip); // lot / péremption / série volontairement ignorés
 }
 
 /// Motif EAN-13 (95 modules) : '1' = barre noire.

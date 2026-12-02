@@ -85,9 +85,6 @@ class _CountScreenState extends State<CountScreen> {
       units: _u,
       total: _total,
       result: Result.compute(it.theo, _total),
-      lot: code?.lot ?? e?.lot ?? '',
-      exp: code?.exp ?? e?.exp ?? '',
-      serial: code?.serial ?? e?.serial ?? '',
       comment: _comment.text.trim(),
       offList: it.offList,
       device: Prefs.device,
@@ -118,12 +115,12 @@ class _CountScreenState extends State<CountScreen> {
           Text(it.name, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, height: 1.15)),
           const SizedBox(height: 4),
           Text('Boîte de $_upb${it.offList ? ' · hors liste' : ''}', style: const TextStyle(color: C.muted, fontSize: 14)),
-          if (code != null && (code.lot.isNotEmpty || code.exp.isNotEmpty))
+          if (code != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Chip2('DataMatrix lu · Lot ${code.lot.isEmpty ? '?' : code.lot} · Exp ${code.exp.isEmpty ? '?' : code.exp}', C.naBg, C.na),
+                child: const Chip2('Boîte identifiée par DataMatrix', C.naBg, C.na),
               ),
             ),
           const SizedBox(height: 14),

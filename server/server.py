@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import lgo_pdf
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
 PORT = int(os.environ.get("INVENTAIRE_PORT", "8765"))
 
@@ -145,8 +145,8 @@ SEED_REFERENCES = [  # liste du dépôt STUP (LGO, 01/12/2026) : CIP13, désigna
 
 COUNT_FIELDS = [
     "id", "session_id", "session_type", "counted_at", "collaborator", "cip", "name",
-    "units_per_box", "theo", "boxes", "units", "total", "result", "lot", "exp",
-    "serial", "comment", "off_list", "device",
+    "units_per_box", "theo", "boxes", "units", "total", "result",
+    "comment", "off_list", "device",  # lot, péremption et n° de série : jamais enregistrés
 ]
 
 _lock = threading.Lock()
@@ -197,6 +197,8 @@ def init_db():
                 filename TEXT, comment TEXT, received_at TEXT);
             """
         )
+        # lot, péremption et n° de série ne sont pas conservés : purge des valeurs éventuellement reçues
+        c.execute("UPDATE counts SET lot=NULL, exp=NULL, serial=NULL WHERE lot IS NOT NULL OR exp IS NOT NULL OR serial IS NOT NULL")
         cols = [r[1] for r in c.execute("PRAGMA table_info(lgo_exports)")]
         if "kind" not in cols:
             c.execute("ALTER TABLE lgo_exports ADD COLUMN kind TEXT")
@@ -498,7 +500,7 @@ LGO_DEFAULTS = {
 LGO_COLUMNS = {
     "cip13": "CIP13", "cip7": "CIP7", "quantite": "Quantité (unités)", "boites": "Boîtes pleines",
     "unites": "Unités boîte entamée", "designation": "Désignation", "date": "Date de mise à jour LGO",
-    "date_inventaire": "Date de l'inventaire", "lot": "Lot", "peremption": "Péremption",
+    "date_inventaire": "Date de l'inventaire",
 }
 
 
@@ -557,7 +559,7 @@ def build_lgo_file(rows, cfg, when):
     cols = [x.strip() for x in cfg["lgo_columns"].replace(",", ";").split(";") if x.strip() in LGO_COLUMNS]
     sep = {"TAB": "\t", "FIXE": ""}.get(cfg["lgo_sep"], cfg["lgo_sep"])
     widths = {"cip13": 13, "cip7": 7, "quantite": 6, "boites": 5, "unites": 5, "designation": 40,
-              "date": 10, "date_inventaire": 10, "lot": 20, "peremption": 7}
+              "date": 10, "date_inventaire": 10}
 
     def val(r, col):
         upb = r["units_per_box"] or 1
@@ -567,7 +569,6 @@ def build_lgo_file(rows, cfg, when):
             "designation": (r["name"] or "").replace(sep or ";", " ") if sep else (r["name"] or ""),
             "date": when.strftime(cfg["lgo_date_format"]),
             "date_inventaire": datetime.fromisoformat(r["counted_at"][:19]).strftime(cfg["lgo_date_format"]),
-            "lot": r.get("lot") or "", "peremption": r.get("exp") or "",
         }[col]
 
     if cfg["lgo_sep"] == "POSITIONS":
