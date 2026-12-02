@@ -90,9 +90,9 @@ jobs:
             $sync = Invoke-RestMethod -Method Post -Uri "$base/api/sync" -Body $body -ContentType "application/json"
             if ($sync.references.Count -lt 13) { throw "References absentes" }
             $ec = Invoke-RestMethod "$base/api/ecarts"
-            if (@($ec).Count -ne 1) { throw "Ecarts en cours incorrects" }
+            if ($ec.Count -ne 1) { throw "Ecarts en cours incorrects ($($ec.Count))" }
             $se = Invoke-RestMethod "$base/api/sessions"
-            if (@($se).Count -ne 1) { throw "Topos absents" }
+            if ($se.Count -ne 1) { throw "Topos absents ($($se.Count))" }
             $now = Get-Date -Format "yyyy-MM-ddTHH:mm:ss"
             $body2 = '{"counts":[{"id":"ci_2","session_id":"ci2","session_type":"RECEPTION","counted_at":"' + $now + '","collaborator":"Test Ci.","cip":"3400930233337","name":"ACTISKENAN","units_per_box":14,"theo":70,"boxes":5,"units":0,"total":70,"result":"CONFORME","comment":"","off_list":0},{"id":"ci_3","session_id":"ci2","session_type":"RECEPTION","counted_at":"' + $now + '","collaborator":"Test Ci.","cip":"3400922302300","name":"FENTANYL 25","units_per_box":5,"theo":54,"boxes":10,"units":3,"total":53,"result":"ECART","comment":"","off_list":0}],"sessions":[{"id":"ci2","type":"RECEPTION","collaborator":"Test Ci.","started_at":"' + $now + '","finished_at":"' + $now + '","topo":"t"}]}'
             Invoke-RestMethod -Method Post -Uri "$base/api/sync" -Body $body2 -ContentType "application/json" | Out-Null
@@ -114,7 +114,7 @@ jobs:
             if ($oxy.stock -ne 61) { throw "Stock PDF inventaire incorrect" }
             [System.IO.File]::WriteAllBytes("ph.jpg", [byte[]](0xFF,0xD8,0xFF,0xE0,1,2,3))
             Invoke-RestMethod -Method Post -Uri "$base/api/photos?id=ci_ph&session=ci2" -InFile "ph.jpg" -ContentType "image/jpeg" | Out-Null
-            if (@(Invoke-RestMethod "$base/api/photos").Count -ne 1) { throw "Photo non archivee" }
+            $phs = Invoke-RestMethod "$base/api/photos"; if ($phs.Count -ne 1) { throw "Photo non archivee" }
             $csv = Invoke-WebRequest "$base/api/export.csv" -UseBasicParsing
             if ($csv.StatusCode -ne 200) { throw "Export CSV en erreur" }
             if (-not (Test-Path "dist\donnees\inventaire.sqlite")) { throw "Base de donnees non creee" }
@@ -126,7 +126,7 @@ jobs:
             Get-Content $sf
             Invoke-RestMethod -Method Post -Uri "$base/api/autostart" -Body '{"enable":false}' -ContentType "application/json" | Out-Null
             if (Test-Path $sf) { throw "Demarrage automatique non supprime" }
-            if (@(Invoke-RestMethod "$base/api/journal").Count -lt 3) { throw "Journal vide" }
+            $jr = Invoke-RestMethod "$base/api/journal"; if ($jr.Count -lt 3) { throw "Journal vide ($($jr.Count))" }
             Write-Host "Programme PC OK - version $($info.version)"
           } finally {
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
