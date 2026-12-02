@@ -74,3 +74,12 @@ for name in ("build.gradle.kts", "build.gradle"):
                       "    buildTypes {\n        release {\n            minifyEnabled false\n            shrinkResources false\n        }\n    }\n}\n")
             g.write_text(t, encoding="utf-8")
         break
+
+# minSdk 24 (mobile_scanner 7 demande au moins 23)
+for name in ("build.gradle.kts", "build.gradle"):
+    g = root / "android" / "app" / name
+    if g.exists():
+        t = g.read_text(encoding="utf-8")
+        t = re.sub(r"minSdk(Version)?\s*=?\s*flutter\.minSdkVersion", lambda m: "minSdk = 24" if name.endswith(".kts") else "minSdkVersion 24", t)
+        g.write_text(t, encoding="utf-8")
+        break

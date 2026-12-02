@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -22,23 +24,56 @@ class ScanScreen extends StatefulWidget {
 }
 
 class _ScanScreenState extends State<ScanScreen> {
-  late final MobileScannerController _ctrl;
+  MobileScannerController? _ctrl;
   bool _done = false;
   String? _hint;
+
+  // ML Kit ne lit pas les codes blancs sur fond noir : on alterne image normale / image inversée.
+  bool _inverted = false;
+  bool _auto = true;
+  bool _switching = false;
+  Timer? _alt;
+  int _gen = 0;
+
+  MobileScannerController _make() => MobileScannerController(
+        formats: widget.qrMode
+            ? const [BarcodeFormat.qrCode]
+            : const [BarcodeFormat.dataMatrix, BarcodeFormat.ean13],
+        invertImage: _inverted,
+      );
 
   @override
   void initState() {
     super.initState();
-    _ctrl = MobileScannerController(
-      formats: widget.qrMode
-          ? const [BarcodeFormat.qrCode]
-          : const [BarcodeFormat.dataMatrix, BarcodeFormat.ean13],
-    );
+    _ctrl = _make();
+    if (!widget.qrMode) {
+      _alt = Timer.periodic(const Duration(milliseconds: 2800), (_) {
+        if (_auto && !_done && !_switching) _setInverted(!_inverted);
+      });
+    }
+  }
+
+  Future<void> _setInverted(bool v) async {
+    if (_switching || _done || v == _inverted) return;
+    _switching = true;
+    final old = _ctrl;
+    setState(() => _ctrl = null);
+    try {
+      await old?.dispose();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _inverted = v;
+      _gen++;
+      _ctrl = _make();
+    });
+    _switching = false;
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _alt?.cancel();
+    _ctrl?.dispose();
     super.dispose();
   }
 
@@ -74,12 +109,15 @@ class _ScanScreenState extends State<ScanScreen> {
           IconButton(
             tooltip: 'Lampe',
             icon: const Icon(Icons.flashlight_on_outlined),
-            onPressed: () => _ctrl.toggleTorch(),
+            onPressed: () => _ctrl?.toggleTorch(),
           ),
         ],
       ),
       body: Stack(children: [
-        MobileScanner(controller: _ctrl, onDetect: _onDetect),
+        if (_ctrl != null)
+          MobileScanner(key: ValueKey(_gen), controller: _ctrl, onDetect: _onDetect)
+        else
+          const ColoredBox(color: Colors.black, child: SizedBox.expand()),
         Center(
           child: Container(
             width: 230,
@@ -108,7 +146,31 @@ class _ScanScreenState extends State<ScanScreen> {
               ),
             ),
             if (!widget.qrMode) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
+              Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
+                ChoiceChip(
+                  label: const Text('Auto'),
+                  selected: _auto,
+                  onSelected: (_) => setState(() => _auto = true),
+                ),
+                ChoiceChip(
+                  label: const Text('Fond blanc'),
+                  selected: !_auto && !_inverted,
+                  onSelected: (_) {
+                    setState(() => _auto = false);
+                    _setInverted(false);
+                  },
+                ),
+                ChoiceChip(
+                  label: const Text('Fond noir'),
+                  selected: !_auto && _inverted,
+                  onSelected: (_) {
+                    setState(() => _auto = false);
+                    _setInverted(true);
+                  },
+                ),
+              ]),
+              const SizedBox(height: 10),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: C.ink),
                 onPressed: () {
