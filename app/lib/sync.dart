@@ -20,6 +20,14 @@ class Prefs {
   }
 
   static String get serverUrl => _p.getString('server') ?? '';
+  static String get token => _p.getString('token') ?? '';
+  static Future<void> setToken(String v) => _p.setString('token', v.trim().toUpperCase());
+
+  /// En-têtes de toutes les requêtes vers le PC (code d'appairage).
+  static Map<String, String> headers([Map<String, String> extra = const {}]) => {
+        if (token.isNotEmpty) 'Authorization': 'Bearer $token',
+        ...extra,
+      };
   static Future<void> setServerUrl(String v) => _p.setString('server', normalizeUrl(v));
   static String get collaborator => _p.getString('collab') ?? '';
   static Future<void> setCollaborator(String v) => _p.setString('collab', v);
@@ -49,6 +57,8 @@ class SyncResult {
 }
 
 /// Envoie les inventaires en attente au PC et récupère l'état commun.
+const unauthorizedMessage = 'Code d\'appairage absent ou périmé : rescannez le QR code du PC (Réglages).';
+
 class SyncService {
   static bool _running = false;
 
@@ -72,8 +82,9 @@ class SyncService {
           'collab': (ph['collaborator'] ?? '') as String,
         }).query;
         final r = await http
-            .post(Uri.parse('$base/api/photos?$q'), headers: {'Content-Type': 'image/jpeg'}, body: await f.readAsBytes())
+            .post(Uri.parse('$base/api/photos?$q'), headers: Prefs.headers({'Content-Type': 'image/jpeg'}), body: await f.readAsBytes())
             .timeout(const Duration(seconds: 30));
+        if (r.statusCode == 401) return SyncResult(false, unauthorizedMessage);
         if (r.statusCode == 200) await dbi.markPhotoSynced(ph['id'] as String);
       }
       final counts = await dbi.unsyncedCounts();
@@ -82,6 +93,7 @@ class SyncService {
       final sessions = await dbi.unsyncedSessions();
       final body = jsonEncode({
         'device': Prefs.device,
+        'device_time': nowIso(),
         'counts': counts.map((c) => c.toMap()).toList(),
         'references': refs.map((r) => r.toMap()).toList(),
         'collaborators': await dbi.collaborators(),
@@ -89,8 +101,9 @@ class SyncService {
         'sessions': sessions.map((x) => {...x, 'device': Prefs.device}).toList(),
       });
       final resp = await http
-          .post(Uri.parse('$base/api/sync'), headers: {'Content-Type': 'application/json'}, body: body)
+          .post(Uri.parse('$base/api/sync'), headers: Prefs.headers({'Content-Type': 'application/json'}), body: body)
           .timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 401) return SyncResult(false, unauthorizedMessage);
       if (resp.statusCode != 200) return SyncResult(false, 'Erreur du PC (${resp.statusCode})');
       final state = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
       await dbi.applyServerState(state, counts.map((c) => c.id).toList(), consumed);
@@ -106,14 +119,24 @@ class SyncService {
     }
   }
 
-  static Future<bool> test(String url) async {
+  /// Vérifie l'adresse et le code : null si tout va bien, sinon le message d'erreur.
+  static Future<String?> test(String url, String token) async {
     try {
-      final r = await http.get(Uri.parse('${Prefs.normalizeUrl(url)}/api/info')).timeout(const Duration(seconds: 5));
-      return r.statusCode == 200 && r.body.contains('inventaire-stups');
+      final r = await http
+          .get(Uri.parse('${Prefs.normalizeUrl(url)}/api/info'),
+              headers: {if (token.trim().isNotEmpty) 'Authorization': 'Bearer ${token.trim()}'})
+          .timeout(const Duration(seconds: 5));
+      if (r.statusCode != 200 || !r.body.contains('inventaire-stups')) {
+        return 'Le PC répond mais ce n\'est pas le serveur AliceInventaireStup.';
+      }
+      final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      if (m['auth'] != true) return 'Code d\'appairage incorrect.';
+      return null;
     } catch (_) {
-      return false;
+      return 'PC injoignable. Vérifiez l\'adresse, que le téléphone est sur le même réseau que le PC (pas le Wi-Fi « invités ») et que le serveur est lancé.';
     }
   }
+
 }
 
 /// Récupère auprès du PC les stocks lus dans le PDF du LGO le plus récent.
@@ -123,7 +146,10 @@ class StocksService {
     final base = Prefs.serverUrl;
     if (base.isEmpty) return (null, 'Adresse du PC non configurée (Réglages)');
     try {
-      final r = await http.get(Uri.parse('$base/api/stocks?type=$type')).timeout(const Duration(seconds: 25));
+      final r = await http
+          .get(Uri.parse('$base/api/stocks?type=$type'), headers: Prefs.headers())
+          .timeout(const Duration(seconds: 25));
+      if (r.statusCode == 401) return (null, unauthorizedMessage);
       if (r.statusCode != 200) return (null, 'Erreur du PC (${r.statusCode})');
       final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
       if (m['found'] != true) return (null, (m['reason'] ?? 'Aucun stock disponible') as String);

@@ -189,11 +189,28 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <section id="t-cfg" class="hide">
 <div class="grid">
 <div class="main card side">
-<b>Connexion des smartphones</b>
-<div>Dans l'application, ouvrez <b>Réglages → Serveur</b>, puis scannez ce QR code ou saisissez l'adresse :</div>
-<div style="font-size:22px;font-weight:800" id="cfgUrl"></div>
-<img id="qr" src="/qr.svg" alt="QR code de l'adresse du serveur" style="width:220px;height:220px">
-<div class="hint">Les téléphones doivent être connectés au Wi-Fi de l'officine. Si Windows demande une autorisation du pare-feu, acceptez pour les « réseaux privés ».</div>
+<b>Appairage de l'application smartphone</b>
+<div>Dans l'application : <b>Réglages → Scanner le QR code du PC</b>. Ou saisissez l'adresse et le code :</div>
+<div style="display:flex;gap:24px;flex-wrap:wrap;align-items:center">
+<img id="qr" src="/qr.svg" alt="QR code d'appairage de l'application" style="width:200px;height:200px">
+<div><div class="hint">Adresse</div><div style="font-size:20px;font-weight:800" id="cfgUrl"></div>
+<div class="hint" style="margin-top:10px">Code d'appairage</div><div style="font-size:24px;font-weight:800;letter-spacing:2px;font-family:monospace" id="cfgToken"></div>
+<button class="b" id="regenTok" style="margin-top:10px">Changer le code</button>
+<div class="hint">Changer le code oblige tous les téléphones à rescanner le QR.</div></div>
+</div>
+<div class="hint">Les téléphones doivent être sur le même réseau que ce PC (pas le Wi-Fi « invités »). Si Windows demande une autorisation du pare-feu, acceptez uniquement pour les « réseaux privés ».</div>
+<hr style="border:0;border-top:1px solid var(--line);width:100%">
+<b>Consultation depuis un smartphone (navigateur)</b>
+<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><img id="qrWeb" src="/qr-web.svg" alt="QR code de consultation" style="width:140px;height:140px">
+<div class="hint">Scannez avec l'appareil photo du téléphone : la page de consultation s'ouvre et reste autorisée sur ce téléphone.</div></div>
+<hr style="border:0;border-top:1px solid var(--line);width:100%">
+<b>Démarrage automatique</b>
+<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="autoStart" style="height:auto"> Lancer le serveur automatiquement à l'ouverture de session Windows</label>
+<div class="hint" id="autoHint"></div>
+<hr style="border:0;border-top:1px solid var(--line);width:100%">
+<b>Journal des échanges</b>
+<div class="hint">Synchronisations, accès refusés, exports LGO, PDF déposés, bons de livraison (300 dernières lignes).</div>
+<pre id="journal" style="max-height:260px;overflow:auto;background:#F9FAFB;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;white-space:pre-wrap;margin:0"></pre>
 </div>
 <div class="side card">
 <b>Format du fichier d'import LGO</b>
@@ -426,9 +443,24 @@ $("csvFile").onchange = async (e) => {
 
 async function loadCfg(){
   const info = await api("/api/info"); $("cfgUrl").textContent = info.url;
+  try {
+    const sec = await api("/api/security"); $("cfgToken").textContent = sec.token;
+    $("autoStart").checked = sec.autostart.enabled; $("autoStart").disabled = !sec.autostart.supported;
+    $("autoHint").textContent = sec.autostart.supported ? "Le serveur démarre réduit dans la barre des tâches, sans ouvrir le navigateur." : "Disponible avec le programme Windows (.exe).";
+  } catch(e) { $("cfgToken").textContent = "(visible uniquement sur le PC serveur)"; $("regenTok").classList.add("hide"); $("autoStart").disabled = true; }
+  const j = await api("/api/journal"); $("journal").textContent = j.join("") || "Aucun échange pour l'instant.";
   const list = await api("/api/collaborators");
   $("collabList").innerHTML = list.map(n => `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0">${esc(n)} <button class="b" onclick="delCollab('${encodeURIComponent(n)}')">Retirer</button></div>`).join("") || '<div class="hint">Aucun collaborateur enregistré.</div>';
 }
+$("regenTok").onclick = async () => {
+  if (!confirm("Changer le code d'appairage ? Tous les téléphones devront rescanner le QR code.")) return;
+  await api("/api/token/regenerate", {method:"POST"}); const t = Date.now();
+  $("qr").src = "/qr.svg?" + t; $("qrWeb").src = "/qr-web.svg?" + t; loadCfg(); toast("Nouveau code créé");
+};
+$("autoStart").onchange = async (e) => {
+  try { await api("/api/autostart", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({enable: e.target.checked})}); toast(e.target.checked ? "Démarrage automatique activé" : "Démarrage automatique désactivé"); }
+  catch(err){ toast("Erreur : " + err.message); e.target.checked = !e.target.checked; }
+};
 window.delCollab = async (n) => { await api("/api/collaborators/"+n,{method:"DELETE"}); loadCfg(); };
 $("addCollab").onclick = async () => { const f=$("newFirst").value.trim(); if(!f) return; await api("/api/collaborators",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({first:f,last:$("newLast").value})}); $("newFirst").value=""; $("newLast").value=""; loadCfg(); };
 

@@ -6,8 +6,10 @@ Fonctionne sur le PC de l'officine, sans internet :
 - sert une page web de consultation (PC et smartphones sur le Wi-Fi).
 """
 import csv
+import hmac
 import io
 import json
+import secrets
 import os
 import shutil
 import socket
@@ -21,7 +23,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import lgo_pdf
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
 PORT = int(os.environ.get("INVENTAIRE_PORT", "8765"))
 
@@ -310,7 +312,37 @@ def upsert_ref(c, ref):
     )
 
 
-def sync(payload):
+def _clock_skew(payload):
+    """Décalage (s) entre l'horloge du PC et celle du téléphone ; ignoré sous 90 s."""
+    try:
+        dev = datetime.fromisoformat(str(payload.get("device_time"))[:19])
+    except (TypeError, ValueError):
+        return 0
+    skew = (datetime.now() - dev).total_seconds()
+    return int(skew) if abs(skew) >= 90 else 0
+
+
+def _shift(ts, skew):
+    if not skew or not ts:
+        return ts
+    try:
+        return (datetime.fromisoformat(ts[:19]) + timedelta(seconds=skew)).strftime("%Y-%m-%dT%H:%M:%S")
+    except ValueError:
+        return ts
+
+
+def sync(payload, ip=""):
+    skew = _clock_skew(payload)
+    for cnt in payload.get("counts", []):
+        cnt["counted_at"] = _shift(cnt.get("counted_at"), skew)
+    for se in payload.get("sessions", []):
+        se["started_at"] = _shift(se.get("started_at"), skew)
+        se["finished_at"] = _shift(se.get("finished_at"), skew)
+    if payload.get("counts") or payload.get("sessions") or skew:
+        who = sorted({x.get("collaborator") or "?" for x in payload.get("counts", []) + payload.get("sessions", [])})
+        journal("SYNCHRO", ip, "%s · %s · %d comptage(s), %d inventaire(s) terminé(s)%s"
+                % (payload.get("device", "?"), ", ".join(who) or "-", len(payload.get("counts", [])),
+                   len(payload.get("sessions", [])), " · horloge du téléphone corrigée de %+d s" % skew if skew else ""))
     with _lock, db() as c:
         for ref in payload.get("references", []):
             # une référence créée sur un téléphone ne remplace pas celle du PC
@@ -333,6 +365,7 @@ def sync(payload):
         return {
             "ok": True,
             "server_time": now_iso(),
+            "clock_skew": skew,
             "references": all_refs(c, True),
             "counts": [dict(r) for r in c.execute("SELECT * FROM counts")],
             "collaborators": [r[0] for r in c.execute("SELECT name FROM collaborators ORDER BY name")],
@@ -771,6 +804,82 @@ def lan_ip():
             return "127.0.0.1"
 
 
+# ---------------------------------------------------------------- sécurité : jeton d'appairage
+
+_TOKEN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_token_cache = None
+
+
+def _norm_token(t):
+    return "".join(ch for ch in (t or "").upper() if ch.isalnum())
+
+
+def api_token(regenerate=False):
+    """Code d'appairage (ex. K7QM-2XR9-4TPA) : exigé pour tout accès qui ne vient pas du PC lui-même."""
+    global _token_cache
+    with db() as c:
+        row = c.execute("SELECT value FROM settings WHERE key='api_token'").fetchone()
+        if row and not regenerate:
+            _token_cache = row[0]
+        else:
+            raw = "".join(secrets.choice(_TOKEN_ALPHABET) for _ in range(12))
+            _token_cache = "-".join(raw[i:i + 4] for i in range(0, 12, 4))
+            c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES('api_token', ?)", (_token_cache,))
+    return _token_cache
+
+
+def token_matches(candidate):
+    tok = _token_cache or api_token()
+    return bool(candidate) and hmac.compare_digest(_norm_token(candidate), _norm_token(tok))
+
+
+# ---------------------------------------------------------------- journal des échanges (traçabilité)
+
+_journal_lock = threading.Lock()
+
+
+def journal(event, ip="", detail=""):
+    line = "%s | %-14s | %-15s | %s\n" % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), event, ip, detail)
+    with _journal_lock:
+        with open(os.path.join(DATA_DIR, "journal_echanges.log"), "a", encoding="utf-8") as f:
+            f.write(line)
+
+
+def read_journal(n=300):
+    path = os.path.join(DATA_DIR, "journal_echanges.log")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return f.readlines()[-n:][::-1]
+
+
+# ---------------------------------------------------------------- démarrage automatique avec Windows
+
+def _startup_file():
+    appdata = os.environ.get("APPDATA")
+    if os.name != "nt" or not appdata:
+        return None
+    return os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "AliceInventaireStup.cmd")
+
+
+def autostart_status():
+    f = _startup_file()
+    return {"supported": bool(f and getattr(sys, "frozen", False)), "enabled": bool(f and os.path.exists(f))}
+
+
+def set_autostart(enable):
+    f = _startup_file()
+    if not f or not getattr(sys, "frozen", False):
+        raise ValueError("Disponible uniquement avec le programme Windows (.exe)")
+    if enable:
+        with open(f, "w", encoding="cp1252", errors="replace") as fh:
+            fh.write('@echo off\r\ncd /d "%s"\r\nstart "AliceInventaireStup" /min "%s" --no-browser\r\n'
+                     % (os.path.dirname(sys.executable), sys.executable))
+    elif os.path.exists(f):
+        os.remove(f)
+    return autostart_status()
+
+
 def server_url():
     return "http://%s:%d" % (lan_ip(), PORT)
 
@@ -816,21 +925,66 @@ class Handler(BaseHTTPRequestHandler):
         raw = self._body()
         return json.loads(raw.decode("utf-8")) if raw else {}
 
+    # --- contrôle d'accès : le PC lui-même est toujours autorisé ; les autres appareils
+    #     doivent présenter le code d'appairage (en-tête Bearer, ou cookie pour le navigateur).
+    def _is_local(self):
+        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def _cookie_token(self):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "alice_token":
+                return v
+        return None
+
+    def _authorized(self):
+        h = self.headers.get("Authorization") or ""
+        if h.startswith("Bearer ") and token_matches(h[7:].strip()):
+            return True
+        return self._is_local() or token_matches(self._cookie_token())
+
+    def _deny(self, path):
+        journal("ACCES REFUSE", self.client_address[0], path)
+        if path.startswith("/api/"):
+            return self._send(401, {"error": "Code d'appairage requis : scannez le QR code du PC (Réglages de l'application)."})
+        return self._send(401, "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                               "<body style='font-family:sans-serif;padding:24px'><h2>Accès protégé</h2>"
+                               "<p>Pour consulter depuis un smartphone, scannez le QR code « Consultation depuis un smartphone » "
+                               "affiché sur le PC (page de consultation, onglet Réglages).</p></body>", "text/html; charset=utf-8")
+
     def do_GET(self):
         u = urlparse(self.path)
         qs = parse_qs(u.query)
         try:
             if u.path in ("/", "/index.html"):
+                t = (qs.get("t") or [""])[0]
+                if t and token_matches(t):
+                    journal("CONSULTATION", self.client_address[0], "navigateur autorisé par QR code")
+                    return self._send(302, "", "text/plain", {
+                        "Location": "/",
+                        "Set-Cookie": "alice_token=%s; Path=/; Max-Age=31536000; SameSite=Strict; HttpOnly" % _norm_token(t)})
+                if not self._authorized():
+                    return self._deny(u.path)
                 with open(os.path.join(RES_DIR, "web", "index.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
             if u.path == "/api/info":
                 return self._send(200, {"app": "inventaire-stups", "version": VERSION, "brand": BRAND,
-                                        "url": server_url(), "time": now_iso()})
-            if u.path == "/qr.svg":
-                svg = qr_svg(server_url())
+                                        "url": server_url(), "time": now_iso(), "auth": self._authorized()})
+            if not self._authorized():
+                return self._deny(u.path)
+            if u.path in ("/qr.svg", "/qr-web.svg"):
+                tok = api_token()
+                text = "%s|%s" % (server_url(), tok) if u.path == "/qr.svg" else "%s/?t=%s" % (server_url(), _norm_token(tok))
+                svg = qr_svg(text)
                 if svg is None:
                     return self._send(404, {"error": "QR indisponible"})
                 return self._send(200, svg, "image/svg+xml")
+            if u.path == "/api/security":
+                if not self._is_local():
+                    return self._send(403, {"error": "Uniquement depuis le PC"})
+                return self._send(200, {"token": api_token(), "url": server_url(), "autostart": autostart_status()})
+            if u.path == "/api/journal":
+                return self._send(200, read_journal())
             with db() as c:
                 if u.path == "/api/counts":
                     return self._send(200, search_counts(c, qs))
@@ -898,9 +1052,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        if not self._authorized():
+            return self._deny(u.path)
         try:
+            if u.path in ("/api/token/regenerate", "/api/autostart") and not self._is_local():
+                return self._send(403, {"error": "Uniquement depuis le PC"})
+            if u.path == "/api/token/regenerate":
+                tok = api_token(regenerate=True)
+                journal("NOUVEAU CODE", self.client_address[0], "code d'appairage régénéré : les téléphones doivent rescanner le QR")
+                return self._send(200, {"token": tok})
+            if u.path == "/api/autostart":
+                st = set_autostart(bool(self._json().get("enable")))
+                journal("DEMARRAGE AUTO", self.client_address[0], "activé" if st["enabled"] else "désactivé")
+                return self._send(200, st)
             if u.path == "/api/sync":
-                result = sync(self._json())
+                result = sync(self._json(), self.client_address[0])
                 daily_backup()
                 return self._send(200, result)
             if u.path == "/api/references":
@@ -924,16 +1090,19 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Type de fichier inconnu")
                 with _lock, db() as c:
                     res = lgo_export(c, body.get("cips", []), kind, bool(body.get("confirm_ecarts")), body.get("operator", ""))
+                journal("EXPORT LGO", self.client_address[0], "%s · %d référence(s) · %s" % (kind, res["n"], res["filename"]))
                 return self._send(200, res)
             if u.path == "/api/pdf":
                 name = unquote((parse_qs(u.query).get("name") or ["document.pdf"])[0])
                 with _lock, db() as c:
                     saved = save_pdf(c, name, self._body())
                     info = next((f for f in list_pdfs(c) if f["file"] == saved), {"file": saved})
+                journal("PDF DEPOSE", self.client_address[0], saved)
                 return self._send(200, info)
             if u.path == "/api/photos":
                 with _lock, db() as c:
                     save_photo(c, parse_qs(u.query), self._body())
+                journal("BON LIVRAISON", self.client_address[0], (parse_qs(u.query).get("id") or [""])[0])
                 return self._send(200, {"ok": True})
             if u.path == "/api/settings":
                 with _lock, db() as c:
@@ -954,6 +1123,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         u = urlparse(self.path)
+        if not self._authorized():
+            return self._deny(u.path)
         parts = u.path.strip("/").split("/")
         with _lock, db() as c:
             if len(parts) == 3 and parts[:2] == ["api", "references"]:
@@ -974,12 +1145,15 @@ def main():
             pass
     init_db()
     daily_backup()
+    api_token()
+    journal("DEMARRAGE", "", "serveur v%s · %s" % (VERSION, server_url()))
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     url = server_url()
     print("=" * 60)
     print(" " + "".join(BRAND) + " - serveur local  v" + VERSION)
     print("=" * 60)
     print(" Adresse a saisir dans les smartphones :  " + url)
+    print(" Code d'appairage :                       " + api_token())
     print(" Consultation sur ce PC :                 http://localhost:%d" % PORT)
     print(" Donnees :                                " + DATA_DIR)
     print(" Laissez cette fenetre ouverte. Ctrl+C pour arreter.")

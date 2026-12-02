@@ -12,6 +12,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final _url = TextEditingController(text: Prefs.serverUrl);
+  final _tok = TextEditingController(text: Prefs.token);
   String? _status;
   bool _testing = false;
 
@@ -20,14 +21,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _testing = true;
       _status = null;
     });
-    final ok = await SyncService.test(_url.text);
-    if (ok) {
+    final err = await SyncService.test(_url.text, _tok.text);
+    if (err == null) {
       await Prefs.setServerUrl(_url.text);
+      await Prefs.setToken(_tok.text);
       _url.text = Prefs.serverUrl;
+      _tok.text = Prefs.token;
       final r = await SyncService.run();
       _status = 'Connecté au PC. ${r.message}';
     } else {
-      _status = 'PC injoignable. Vérifiez l\'adresse, le Wi-Fi et que le serveur est lancé sur le PC.';
+      _status = err;
     }
     if (mounted) setState(() => _testing = false);
   }
@@ -38,7 +41,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       MaterialPageRoute(builder: (_) => const ScanScreen(qrMode: true, title: 'QR code du PC')),
     );
     if (out?.raw == null) return;
-    _url.text = out!.raw!;
+    // QR d'appairage du PC : « http://192.168.1.20:8765|CODE-DU-PC »
+    final parts = out!.raw!.split('|');
+    _url.text = parts.first.trim();
+    if (parts.length > 1) _tok.text = parts[1].trim();
     await _test();
   }
 
@@ -60,6 +66,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           decoration: const InputDecoration(labelText: 'Adresse du PC', hintText: 'ex. 192.168.1.20:8765'),
         ),
         const SizedBox(height: 10),
+        TextField(
+          controller: _tok,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(labelText: 'Code d\'appairage', hintText: 'ex. K7QM-2XR9-4TPA'),
+        ),
+        const SizedBox(height: 10),
         OutlinedButton(
           onPressed: _testing ? null : _test,
           child: Text(_testing ? 'Test en cours…' : 'Tester et enregistrer'),
@@ -67,7 +79,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (_status != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_status!)),
         const SizedBox(height: 28),
         Text('Identifiant du téléphone : ${Prefs.device}', style: const TextStyle(color: C.muted, fontSize: 12)),
-        const Text('Version 1.3.4', style: TextStyle(color: C.muted, fontSize: 12)),
+        const Text('Version 1.4.0', style: TextStyle(color: C.muted, fontSize: 12)),
         const SizedBox(height: 16),
         const BrandMark(size: 15),
       ]),
