@@ -351,8 +351,8 @@ async function loadPdf(){
 }
 window.showPdf = async (f) => {
   const d = await api("/api/pdfs/" + f);
-  $("pdfDetail").innerHTML = `<div class="card tbl"><table><thead><tr><th>CIP</th><th>Référence</th><th>Stock (unités)</th>${d.type==="RECEPTIONNES"?"<th>Reçu</th>":""}</tr></thead><tbody>` +
-    d.rows.map(r => `<tr><td>${r.cip}</td><td>${r.known? esc(r.name) : `<span style="color:var(--warn)">${esc(r.name||"Inconnue")} (hors liste)</span>`}</td><td class="n"><b>${r.stock}</b><div class="hint">${decomp(r.stock, r.units_per_box).split("= ")[1]||""}</div></td>${d.type==="RECEPTIONNES"?`<td class="n">${r.received??"—"}</td>`:""}</tr>`).join("") + "</tbody></table></div>";
+  $("pdfDetail").innerHTML = `<div class="card tbl"><table><thead><tr><th>CIP</th><th>Référence</th><th>Stock total (unités)</th></tr></thead><tbody>` +
+    d.rows.map(r => `<tr><td>${r.cip}</td><td>${r.known? esc(r.name) : `<span style="color:var(--warn)">${esc(r.name||"Inconnue")} (hors liste)</span>`}</td><td class="n"><b>${r.stock}</b><div class="hint">${decomp(r.stock, r.units_per_box).split("= ")[1]||""}</div></td></tr>`).join("") + "</tbody></table></div>";
   $("pdfDetail").scrollIntoView({behavior:"smooth"});
 };
 async function uploadPdfs(files){

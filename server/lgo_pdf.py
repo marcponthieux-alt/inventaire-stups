@@ -112,11 +112,7 @@ def parse_text(text, units_per_box=None):
         if stock is None:
             continue
         if cip in seen:
-            # même produit reçu en plusieurs livraisons : on cumule les quantités reçues
-            prev = next(r for r in rows if r["cip"] == cip)
-            if prev.get("received") is not None and extra.get("received") is not None:
-                prev["received"] += extra["received"]
-            continue
+            continue  # même produit sur plusieurs lignes (plusieurs livraisons) : même stock total, gardé une fois
         seen.add(cip)
         rows.append(dict(cip=cip, stock=stock, **extra))
     return {"type": kind, "stamp": stamp.strftime("%Y-%m-%dT%H:%M:%S") if stamp else None, "rows": rows}
