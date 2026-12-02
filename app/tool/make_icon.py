@@ -1,6 +1,6 @@
 """Génère l'icône ronde « Alice Inventaire Stup » (adaptative Android + anciennes versions).
 
-Cercle bleu nuit ; « Alice » petit et discret en haut ; « Inventaire » et « Stup » en grand.
+Cercle bleu nuit ; « Alice » en grand filigrane ton sur ton derrière ; « Inventaire » et « Stup » en avant.
 Le fond adaptatif est transparent : l'icône reste ronde quelle que soit la forme imposée par le téléphone.
 """
 import pathlib
@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 OUT = pathlib.Path(__file__).parent / "icon"
 FONT_DIR = "/usr/share/fonts/opentype/inter/"
-NAVY, LIGHT, ORANGE, WHITE, MUTED = (13, 47, 84), (84, 197, 248), (240, 128, 48), (255, 255, 255), (150, 172, 196)
+NAVY, LIGHT, ORANGE, WHITE, WATERMARK = (13, 47, 84), (84, 197, 248), (240, 128, 48), (255, 255, 255), (24, 62, 104)
 
 
 def fit(font_file, text, max_w, start):
@@ -36,16 +36,17 @@ def draw_icon(size, diameter):
         d.text(((S - (b[2] - b[0])) / 2 - b[0], y - b[1]), text, font=f, fill=fill)
         return b[3] - b[1]
 
-    f_alice = fit("Inter-SemiBold.otf", "Alice", D * 0.26, int(D * 0.10))
-    f_inv = fit("Inter-Black.otf", "Inventaire", D * 0.74, int(D * 0.22))
-    f_stup = fit("Inter-Black.otf", "Stup", D * 0.62, int(D * 0.30))
-    h_alice = f_alice.getbbox("Alice")[3] - f_alice.getbbox("Alice")[1]
+    # filigrane « Alice », ton sur ton, derrière le texte
+    f_wm = fit("Inter-Black.otf", "Alice", D * 0.80, int(D * 0.36))
+    b = f_wm.getbbox("Alice")
+    d.text(((S - (b[2] - b[0])) / 2 - b[0], (S - (b[3] - b[1])) / 2 - b[1] - D * 0.02), "Alice", font=f_wm, fill=WATERMARK)
+
+    f_inv = fit("Inter-Black.otf", "Inventaire", D * 0.76, int(D * 0.22))
+    f_stup = fit("Inter-Black.otf", "Stup", D * 0.64, int(D * 0.31))
     h_inv = f_inv.getbbox("Inventaire")[3] - f_inv.getbbox("Inventaire")[1]
     h_stup = f_stup.getbbox("Stup")[3] - f_stup.getbbox("Stup")[1]
-    g1, bar, g2 = D * 0.07, D * 0.025, D * 0.05
-    total = h_alice + g1 + h_inv + g2 + bar + g2 + h_stup
-    y = (S - total) / 2 + D * 0.01
-    y += line(y, "Alice", f_alice, MUTED) + g1
+    bar, g2 = D * 0.025, D * 0.05
+    y = (S - (h_inv + g2 + bar + g2 + h_stup)) / 2 + D * 0.01
     y += line(y, "Inventaire", f_inv, LIGHT) + g2
     w = D * 0.30
     d.rounded_rectangle([(S - w) / 2, y, (S + w) / 2, y + bar], radius=bar / 2, fill=ORANGE)
