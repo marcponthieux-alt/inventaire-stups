@@ -18,7 +18,7 @@ class InventaireApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Inventaire stupéfiants',
+        title: 'Alice Inventaire Stupéfiants',
         debugShowCheckedModeBanner: false,
         theme: appTheme(),
         locale: const Locale('fr', 'FR'),

@@ -20,7 +20,7 @@ perms = (
 if "android.permission.INTERNET" not in s:
     s = s.replace("<application", perms + "    <application", 1)
 
-s = re.sub(r'android:label="[^"]*"', 'android:label="Inventaire Stups"', s, count=1)
+s = re.sub(r'android:label="[^"]*"', 'android:label="Alice Inventaire Stupéfiants"', s, count=1)
 if "usesCleartextTraffic" not in s:
     s = s.replace("<application", '<application\n        android:usesCleartextTraffic="true"', 1)
 
@@ -83,3 +83,23 @@ for name in ("build.gradle.kts", "build.gradle"):
         t = re.sub(r"minSdk(Version)?\s*=?\s*flutter\.minSdkVersion", lambda m: "minSdk = 24" if name.endswith(".kts") else "minSdkVersion 24", t)
         g.write_text(t, encoding="utf-8")
         break
+
+# Icône « Alice Inventaire Stupéfiants » (générée par tool/make_icon.py)
+import shutil
+icons = pathlib.Path(__file__).parent / "icon"
+res = root / "android" / "app" / "src" / "main" / "res"
+for d in icons.glob("mipmap-*"):
+    for f in d.glob("*.png"):
+        (res / d.name).mkdir(parents=True, exist_ok=True)
+        shutil.copy(f, res / d.name / f.name)
+(res / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
+(res / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text(
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+    '    <background android:drawable="@color/ic_launcher_background"/>\n'
+    '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
+    '</adaptive-icon>\n', encoding="utf-8")
+(res / "values").mkdir(parents=True, exist_ok=True)
+(res / "values" / "ic_launcher_background.xml").write_text(
+    '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+    '    <color name="ic_launcher_background">#FFFFFF</color>\n</resources>\n', encoding="utf-8")
