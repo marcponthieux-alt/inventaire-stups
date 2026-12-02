@@ -15,7 +15,7 @@ INVENTAIRE = "INVENTAIRE"
 _CIP = re.compile(r"(?<!\d)(3400\d{9})(?!\d)")
 _INT = re.compile(r"^\d{1,6}$")
 _DEC = re.compile(r"^\d+,\d+$")
-_STAMP = re.compile(r"(\d{2})[-/.](\d{2})[-/.](\d{4})\s*(?:à|a)?\s*(\d{1,2})\s*h\s*(\d{2})", re.I)
+_STAMP = re.compile(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\s*(?:à|a)?\s*(\d{1,2})\s*h\s*(\d{2})", re.I)
 
 
 def valid_cip(c):
@@ -109,7 +109,13 @@ def parse_text(text, units_per_box=None):
         if not res:
             continue
         cip, stock, extra = res
-        if cip in seen or stock is None:
+        if stock is None:
+            continue
+        if cip in seen:
+            # même produit reçu en plusieurs livraisons : on cumule les quantités reçues
+            prev = next(r for r in rows if r["cip"] == cip)
+            if prev.get("received") is not None and extra.get("received") is not None:
+                prev["received"] += extra["received"]
             continue
         seen.add(cip)
         rows.append(dict(cip=cip, stock=stock, **extra))
