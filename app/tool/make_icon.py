@@ -1,52 +1,56 @@
-"""Génère l'icône « Alice Inventaire Stupéfiants » (adaptative Android + anciennes versions)."""
+"""Génère l'icône ronde « Alice Inventaire Stup » (adaptative Android + anciennes versions).
+
+Cercle bleu nuit ; « Alice » petit et discret en haut ; « Inventaire » et « Stup » en grand.
+Le fond adaptatif est transparent : l'icône reste ronde quelle que soit la forme imposée par le téléphone.
+"""
 import pathlib
 from PIL import Image, ImageDraw, ImageFont
 
 OUT = pathlib.Path(__file__).parent / "icon"
 FONT_DIR = "/usr/share/fonts/opentype/inter/"
-BLUE, ORANGE, BG = (15, 92, 140), (185, 56, 21), (255, 255, 255)
-LINES = [("Alice", "Inter-Black.otf", BLUE, 1.0), ("Inventaire", "Inter-ExtraBold.otf", ORANGE, 0.0),
-         ("Stupéfiants", "Inter-ExtraBold.otf", BLUE, 0.0)]
+NAVY, LIGHT, ORANGE, WHITE, MUTED = (13, 47, 84), (84, 197, 248), (240, 128, 48), (255, 255, 255), (150, 172, 196)
 
 
-def fit(text, font_file, max_w, start):
+def fit(font_file, text, max_w, start):
     size = start
     while size > 6:
         f = ImageFont.truetype(FONT_DIR + font_file, size)
-        if f.getbbox(text)[2] - f.getbbox(text)[0] <= max_w:
+        b = f.getbbox(text)
+        if b[2] - b[0] <= max_w:
             return f
         size -= 1
     return ImageFont.truetype(FONT_DIR + font_file, 6)
 
 
-def art(size, content):
-    """Dessine le texte centré dans un carré de côté `content` (au centre d'une image `size`)."""
-    S = 4  # sur-échantillonnage pour un rendu net
-    img = Image.new("RGBA", (size * S, size * S), (0, 0, 0, 0))
+def draw_icon(size, diameter):
+    """Cercle de `diameter` px centré dans une image transparente de `size` px."""
+    k = 4  # sur-échantillonnage
+    S, D = size * k, diameter * k
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    c = content * S
-    fonts = [fit("Alice", LINES[0][1], c * 0.80, int(c * 0.40)),
-             fit("Inventaire", LINES[1][1], c * 0.92, int(c * 0.22)),
-             fit("Stupéfiants", LINES[2][1], c * 0.92, int(c * 0.22))]
-    # les deux petites lignes à la même taille
-    small = min(fonts[1].size, fonts[2].size)
-    fonts[1] = ImageFont.truetype(FONT_DIR + LINES[1][1], small)
-    fonts[2] = ImageFont.truetype(FONT_DIR + LINES[2][1], small)
-    gaps = [0, c * 0.05, c * 0.015]
-    boxes = [f.getbbox(t) for f, (t, *_ ) in zip(fonts, LINES)]
-    heights = [b[3] - b[1] for b in boxes]
-    total = sum(heights) + sum(gaps) + c * 0.06
-    y = (size * S - total) / 2
-    for i, (f, (t, _, col, _w)) in enumerate(zip(fonts, LINES)):
-        y += gaps[i]
-        if i == 1:  # filet de séparation sous « Alice »
-            lw = c * 0.34
-            d.rounded_rectangle([(size * S - lw) / 2, y, (size * S + lw) / 2, y + c * 0.03], radius=c * 0.015, fill=ORANGE)
-            y += c * 0.06
-        b = boxes[i]
-        w = b[2] - b[0]
-        d.text(((size * S - w) / 2 - b[0], y - b[1]), t, font=f, fill=col)
-        y += heights[i]
+    o = (S - D) / 2
+    d.ellipse([o, o, o + D, o + D], fill=NAVY)
+
+    def line(y, text, f, fill):
+        b = f.getbbox(text)
+        d.text(((S - (b[2] - b[0])) / 2 - b[0], y - b[1]), text, font=f, fill=fill)
+        return b[3] - b[1]
+
+    f_alice = fit("Inter-SemiBold.otf", "Alice", D * 0.26, int(D * 0.10))
+    f_inv = fit("Inter-Black.otf", "Inventaire", D * 0.74, int(D * 0.22))
+    f_stup = fit("Inter-Black.otf", "Stup", D * 0.62, int(D * 0.30))
+    h_alice = f_alice.getbbox("Alice")[3] - f_alice.getbbox("Alice")[1]
+    h_inv = f_inv.getbbox("Inventaire")[3] - f_inv.getbbox("Inventaire")[1]
+    h_stup = f_stup.getbbox("Stup")[3] - f_stup.getbbox("Stup")[1]
+    g1, bar, g2 = D * 0.07, D * 0.025, D * 0.05
+    total = h_alice + g1 + h_inv + g2 + bar + g2 + h_stup
+    y = (S - total) / 2 + D * 0.01
+    y += line(y, "Alice", f_alice, MUTED) + g1
+    y += line(y, "Inventaire", f_inv, LIGHT) + g2
+    w = D * 0.30
+    d.rounded_rectangle([(S - w) / 2, y, (S + w) / 2, y + bar], radius=bar / 2, fill=ORANGE)
+    y += bar + g2
+    line(y, "Stup", f_stup, WHITE)
     return img.resize((size, size), Image.LANCZOS)
 
 
@@ -55,21 +59,11 @@ def main():
     for name, k in densities.items():
         folder = OUT / ("mipmap-" + name)
         folder.mkdir(parents=True, exist_ok=True)
-        # adaptative : calque 108 dp, zone sûre ~66 dp au centre
-        fg_size = int(108 * k)
-        art(fg_size, int(62 * k)).save(folder / "ic_launcher_foreground.png")
-        # ancienne icône 48 dp : carré arrondi blanc
-        leg = int(48 * k)
-        base = Image.new("RGBA", (leg * 4, leg * 4), (0, 0, 0, 0))
-        ImageDraw.Draw(base).rounded_rectangle([0, 0, leg * 4 - 1, leg * 4 - 1], radius=leg * 4 * 0.22, fill=BG + (255,))
-        base = base.resize((leg, leg), Image.LANCZOS)
-        base.alpha_composite(art(leg, int(leg * 0.86)))
-        base.save(folder / "ic_launcher.png")
-    # aperçu
-    prev = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-    ImageDraw.Draw(prev).rounded_rectangle([0, 0, 511, 511], radius=112, fill=BG + (255,))
-    prev.alpha_composite(art(512, 400))
-    prev.save(OUT / "apercu_512.png")
+        # adaptative : calque 108 dp, partie visible ~72 dp au centre -> cercle de 70 dp
+        draw_icon(int(108 * k), int(70 * k)).save(folder / "ic_launcher_foreground.png")
+        # ancienne icône 48 dp : cercle plein
+        draw_icon(int(48 * k), int(47 * k)).save(folder / "ic_launcher.png")
+    draw_icon(512, 504).save(OUT / "apercu_512.png")
 
 
 if __name__ == "__main__":

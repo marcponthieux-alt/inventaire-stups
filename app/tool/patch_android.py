@@ -102,4 +102,4 @@ for d in icons.glob("mipmap-*"):
 (res / "values").mkdir(parents=True, exist_ok=True)
 (res / "values" / "ic_launcher_background.xml").write_text(
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
-    '    <color name="ic_launcher_background">#FFFFFF</color>\n</resources>\n', encoding="utf-8")
+    '    <color name="ic_launcher_background">#00000000</color>\n</resources>\n', encoding="utf-8")
