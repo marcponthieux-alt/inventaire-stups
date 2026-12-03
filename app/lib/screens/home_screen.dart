@@ -2,12 +2,14 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../config.dart';
 import '../db.dart';
 import '../models.dart';
 import '../sync.dart';
 import '../ui.dart';
 import 'control_screen.dart';
 import 'history_screen.dart';
+import 'optical_screens.dart';
 import 'session_screen.dart';
 import 'settings_screen.dart';
 import 'start_screens.dart';
@@ -20,6 +22,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _pending = 0;
+  int _opticalPending = 0;
   int _ecarts = 0;
   bool _syncing = false;
   String _syncMsg = '';
@@ -37,12 +40,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _refresh() async {
     final db = LocalDb.instance;
     final pending = await db.unsyncedCount();
+    final opticalPending = await db.pendingOpticalCount();
     final ecarts = (await db.openEcarts()).length;
     final open = await db.openSession();
     final props = await db.pendingProposals();
     if (mounted) {
       setState(() {
         _pending = pending;
+        _opticalPending = opticalPending;
         _ecarts = ecarts;
         _open = open;
         _proposals = props;
@@ -51,6 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _sync() async {
+    if (kOptique) return _refresh();
     if (Prefs.serverUrl.isEmpty) {
       setState(() => _syncMsg = 'PC non configuré : ouvrez les Réglages');
       return;
@@ -149,7 +155,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final collab = Prefs.collaborator;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Inventaire stupéfiants', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+        title: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Flexible(
+            child: Text('Inventaire stupéfiants', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+          ),
+          if (kOptique) ...[
+            const SizedBox(width: 8),
+            const Chip2('OPTIQUE', C.naBg, C.na),
+          ],
+        ]),
         actions: [
           IconButton(
             tooltip: 'Réglages',
@@ -165,6 +179,31 @@ class _HomeScreenState extends State<HomeScreen> {
       body: RefreshIndicator(
         onRefresh: _sync,
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+          if (kOptique)
+            CardBox(
+              color: _opticalPending > 0 ? C.warnBg : C.okBg,
+              border: Colors.transparent,
+              padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+              onTap: () async {
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => const OpticalSendScreen()));
+                _refresh();
+              },
+              child: Row(children: [
+                Icon(_opticalPending > 0 ? Icons.qr_code_2 : Icons.check_circle,
+                    color: _opticalPending > 0 ? C.warn : C.ok),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _opticalPending > 0
+                        ? '$_opticalPending inventaire(s) à transmettre au PC\nTouchez pour afficher les codes (douchette)'
+                        : 'Tous les inventaires ont été transmis au PC',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _opticalPending > 0 ? C.warn : C.ok),
+                  ),
+                ),
+                if (_opticalPending > 0) const Icon(Icons.chevron_right, color: C.warn),
+              ]),
+            )
+          else
           CardBox(
             color: _syncOk ? C.okBg : C.naBg,
             border: Colors.transparent,
@@ -269,7 +308,7 @@ class _HomeScreenState extends State<HomeScreen> {
             label: const Text('Archiver un bon de livraison (sans inventaire)'),
           ),
           const SizedBox(height: 12),
-          const Text('Fonctionne sans internet · envoi au PC par le Wi-Fi de l\'officine',
+          Text(kOptique ? 'Fonctionne sans aucun réseau · échanges par codes à l\'écran' : 'Fonctionne sans internet · envoi au PC par le Wi-Fi de l\'officine',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: C.muted)),
           const SizedBox(height: 10),
           const Center(child: BrandMark()),

@@ -28,7 +28,7 @@ jobs:
       - name: Génération du projet Android
         run: |
           flutter create --platforms=android --org fr.officine --project-name inventaire_stups .
-          rm -rf test
+          rm -f test/widget_test.dart
           python3 tool/patch_android.py .
       - name: Clé de signature (stable d'une version à l'autre)
         env:
@@ -43,13 +43,25 @@ jobs:
           fi
       - run: flutter --version
       - run: flutter pub get
-      - run: flutter build apk --release
-      - name: Renommer
-        run: cp build/app/outputs/flutter-apk/app-release.apk ../InventaireStups.apk
+      - name: Test du format optique (Dart <-> Python)
+        run: |
+          flutter test test/codec_test.dart
+          python3 -c "import sys,json; sys.path.insert(0,'../server'); import optical as O; d=json.load(open('build/dart_frames.json')); A=O.Assembler(); r=[A.add(f, O.KIND_INVENTAIRES) for f in d['frames']][-1]; assert r['complete'] and r['data']==d['obj'], r; print('Trames Dart lues par Python : OK')"
+      - name: Application réseau
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ../InventaireStups.apk
+      - name: Application optique (sans réseau)
+        run: |
+          python3 tool/patch_android.py . --optique
+          flutter build apk --release --dart-define=OPTIQUE=true
+          cp build/app/outputs/flutter-apk/app-release.apk ../InventaireStups-Optique.apk
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: InventaireStups.apk
+          path: |
+            InventaireStups.apk
+            InventaireStups-Optique.apk
 
   windows:
     name: Serveur PC Windows (.exe)
@@ -64,6 +76,39 @@ jobs:
           python-version: '3.12'
       - run: pip install pyinstaller segno pypdf
       - run: pyinstaller --onefile --console --name InventaireStups-Serveur --add-data "web;web" server.py
+      - run: pyinstaller --onefile --console --name InventaireStups-Serveur-Optique --add-data "web;web" server_optique.py
+      - name: Test du programme PC optique (.exe)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\InventaireStups-Serveur-Optique.exe" -ArgumentList "--no-browser" -PassThru `
+               -RedirectStandardOutput outo.txt -RedirectStandardError erro.txt
+          $base = "http://127.0.0.1:8766"
+          $ok = $false
+          for ($i = 0; $i -lt 30 -and -not $ok; $i++) { Start-Sleep -Seconds 1; try { $info = Invoke-RestMethod "$base/api/info"; $ok = $true } catch {} }
+          try {
+            if (-not $ok) { throw "Le serveur optique ne demarre pas" }
+            if ($info.mode -ne "optique") { throw "Mode incorrect : $($info.mode)" }
+            $lan = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254*" } | Select-Object -First 1).IPAddress
+            if ($lan) {
+              $reach = $true
+              try { Invoke-WebRequest "http://$($lan):8766/api/info" -TimeoutSec 3 -UseBasicParsing | Out-Null } catch { $reach = $false }
+              if ($reach) { throw "Le serveur optique est joignable par le reseau ($lan)" }
+              Write-Host "Injoignable depuis le reseau ($lan) : OK"
+            }
+            python -c "import json,optical as O; d={'v':1,'d':'ci','s':[{'i':'ci-opt','y':'RECEPTION','c':'Test Ci.','a':'2026-12-03T08:00:00','f':'2026-12-03T08:10:00','l':[['30233337',70,70,1],['22302300',54,53,2,0,'test']],'r':[]}]}; json.dump(O.encode(d,O.KIND_INVENTAIRES,chunk=80),open('frames.json','w'))"
+            $frames = Get-Content frames.json -Raw | ConvertFrom-Json
+            $last = $null
+            foreach ($f in $frames) { $last = Invoke-RestMethod -Method Post -Uri "$base/api/optical/chunk" -Body (@{text=$f} | ConvertTo-Json) -ContentType "application/json" }
+            if (-not $last.complete) { throw "Transfert optique incomplet" }
+            if ($last.summary.sessions[0].n -ne 2 -or $last.summary.sessions[0].ecarts -ne 1) { throw "Import optique incorrect" }
+            $bad = Invoke-RestMethod -Method Post -Uri "$base/api/optical/chunk" -Body (@{text="7112345"} | ConvertTo-Json) -ContentType "application/json"
+            if ($bad.ok) { throw "Code invalide accepte" }
+            Write-Host "Programme PC optique OK - version $($info.version), $($frames.Count) codes"
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Get-Content outo.txt, erro.txt -ErrorAction SilentlyContinue
+            Remove-Item -Recurse -Force "dist\donnees_optique" -ErrorAction SilentlyContinue
+          }
       - name: Test du programme PC tel que livré (.exe)
         shell: pwsh
         run: |
@@ -136,7 +181,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: exe
-          path: server/dist/InventaireStups-Serveur.exe
+          path: |
+            server/dist/InventaireStups-Serveur.exe
+            server/dist/InventaireStups-Serveur-Optique.exe
 
   release:
     name: Publication
@@ -152,8 +199,11 @@ jobs:
           name: Version 1.0.${{ github.run_number }}
           make_latest: true
           body: |
-            **Smartphones Android** : téléchargez `InventaireStups.apk` depuis le téléphone, puis installez-le.
-            **PC (Windows)** : téléchargez `InventaireStups-Serveur.exe`, placez-le dans un dossier dédié et lancez-le.
+            **Version réseau (Wi-Fi)** : `InventaireStups.apk` (smartphone) + `InventaireStups-Serveur.exe` (PC).
+            **Version optique (sans réseau)** : `InventaireStups-Optique.apk` (smartphone) + `InventaireStups-Serveur-Optique.exe` (PC).
+            Les deux versions peuvent être installées côte à côte.
           files: |
             InventaireStups.apk
             InventaireStups-Serveur.exe
+            InventaireStups-Optique.apk
+            InventaireStups-Serveur-Optique.exe

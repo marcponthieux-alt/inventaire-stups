@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import 'config.dart';
 import 'db.dart';
 import 'models.dart';
 
@@ -63,6 +64,7 @@ class SyncService {
   static bool _running = false;
 
   static Future<SyncResult> run() async {
+    if (kOptique) return SyncResult(false, 'Version optique : transfert par codes (aucun réseau)');
     final base = Prefs.serverUrl;
     if (base.isEmpty) return SyncResult(false, 'Adresse du PC non configurée (Réglages)');
     if (_running) return SyncResult(false, 'Synchronisation déjà en cours');

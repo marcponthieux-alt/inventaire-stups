@@ -6,9 +6,14 @@ Le fond adaptatif est transparent : l'icône reste ronde quelle que soit la form
 import pathlib
 from PIL import Image, ImageDraw, ImageFont
 
-OUT = pathlib.Path(__file__).parent / "icon"
+import sys
+
+OPTIQUE = "--optique" in sys.argv
+OUT = pathlib.Path(__file__).parent / ("icon_optique" if OPTIQUE else "icon")
 FONT_DIR = "/usr/share/fonts/opentype/inter/"
 NAVY, LIGHT, ORANGE, WHITE, WATERMARK = (13, 47, 84), (84, 197, 248), (240, 128, 48), (255, 255, 255), (24, 62, 104)
+if OPTIQUE:  # version optique : même dessin sur fond vert d'eau foncé
+    NAVY, LIGHT, WATERMARK = (12, 74, 68), (110, 231, 214), (22, 96, 88)
 
 
 def fit(font_file, text, max_w, start):

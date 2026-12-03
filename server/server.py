@@ -22,10 +22,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 import lgo_pdf
+import optical
 
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
-PORT = int(os.environ.get("INVENTAIRE_PORT", "8765"))
+# « reseau » : les smartphones se synchronisent par le Wi-Fi.
+# « optique » : aucun accès réseau ; échanges par codes affichés à l'écran (QR -> caméra, DataMatrix -> douchette).
+MODE = os.environ.get("INVENTAIRE_MODE", "reseau")
+OPTIQUE = MODE == "optique"
+PORT = int(os.environ.get("INVENTAIRE_PORT", "8766" if OPTIQUE else "8765"))
+BIND = "127.0.0.1" if OPTIQUE else "0.0.0.0"
 
 if getattr(sys, "frozen", False):
     APP_DIR = os.path.dirname(sys.executable)
@@ -39,7 +45,7 @@ def _pick_data_dir():
     (ex. programme placé dans Program Files), repli dans le profil utilisateur."""
     if os.environ.get("INVENTAIRE_DATA"):
         return os.environ["INVENTAIRE_DATA"]
-    candidate = os.path.join(APP_DIR, "donnees")
+    candidate = os.path.join(APP_DIR, "donnees_optique" if OPTIQUE else "donnees")
     try:
         os.makedirs(candidate, exist_ok=True)
         test = os.path.join(candidate, ".ecriture")
@@ -49,7 +55,7 @@ def _pick_data_dir():
         return candidate
     except OSError:
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        return os.path.join(base, "".join(BRAND), "donnees")
+        return os.path.join(base, "".join(BRAND), "donnees_optique" if OPTIQUE else "donnees")
 
 
 DATA_DIR = _pick_data_dir()
@@ -860,7 +866,8 @@ def _startup_file():
     appdata = os.environ.get("APPDATA")
     if os.name != "nt" or not appdata:
         return None
-    return os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "AliceInventaireStup.cmd")
+    return os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup",
+                        "AliceInventaireStupOptique.cmd" if OPTIQUE else "AliceInventaireStup.cmd")
 
 
 def autostart_status():
@@ -874,15 +881,87 @@ def set_autostart(enable):
         raise ValueError("Disponible uniquement avec le programme Windows (.exe)")
     if enable:
         with open(f, "w", encoding="cp1252", errors="replace") as fh:
-            fh.write('@echo off\r\ncd /d "%s"\r\nstart "AliceInventaireStup" /min "%s" --no-browser\r\n'
-                     % (os.path.dirname(sys.executable), sys.executable))
+            fh.write('@echo off\r\ncd /d "%s"\r\nstart "AliceInventaireStup%s" /min "%s" --no-browser\r\n'
+                     % (os.path.dirname(sys.executable), " Optique" if OPTIQUE else "", sys.executable))
     elif os.path.exists(f):
         os.remove(f)
     return autostart_status()
 
 
 def server_url():
-    return "http://%s:%d" % (lan_ip(), PORT)
+    return "http://%s:%d" % ("localhost" if OPTIQUE else lan_ip(), PORT)
+
+
+# ---------------------------------------------------------------- échanges optiques
+
+_assembler = optical.Assembler()
+_RESULT_CODES = {"C": "CONFORME", "E": "ECART", "S": "SANSTHEO"}
+
+
+def _short_cip(cip):
+    return cip[5:] if len(cip) == 13 and cip.startswith("34009") else cip
+
+
+def _full_cip(c):
+    c = str(c)
+    return "34009" + c if len(c) == 8 else c
+
+
+def optical_stocks(c, kind):
+    """Stocks du PDF du LGO (moins de 30 min) mis en QR codes pour la caméra du téléphone."""
+    res = find_stocks(c, kind)
+    if not res["found"]:
+        return res
+    lgo = {_short_cip(k): v[:10].replace("-", "") for k, v in lgo_dates(c).items() if v}
+    payload = {"v": 1, "k": kind, "g": res["generated_at"], "n": now_iso(),
+               "r": [[_short_cip(r["cip"]), r["stock"]] for r in res["rows"]], "lgo": lgo}
+    frames = optical.encode(payload, optical.KIND_STOCKS, chunk=1400)
+    return {"found": True, "type": kind, "file": res["file"], "generated_at": res["generated_at"],
+            "age_minutes": res["age_minutes"], "n": len(res["rows"]),
+            "codes": [qr_svg(f).decode("utf-8") for f in frames]}
+
+
+def import_optical(data):
+    """Inventaires transmis par la douchette -> même traitement qu'une synchronisation réseau."""
+    refs = {}
+    with db() as c:
+        refs = {r["cip"]: r for r in all_refs(c, True)}
+    device = data.get("d") or "optique"
+    counts, sessions, new_refs, collabs = [], [], [], set()
+    for se in data.get("s", []):
+        sid, stype, collab, start, fin = se["i"], se["y"], se.get("c") or "", se.get("a"), se.get("f")
+        collabs.add(collab)
+        for r in se.get("r", []):
+            new_refs.append({"cip": _full_cip(r[0]), "name": r[1], "units_per_box": r[2], "form": r[3] if len(r) > 3 else ""})
+        names = {_full_cip(r[0]): (r[1], r[2]) for r in se.get("r", [])}
+        t0 = datetime.fromisoformat(start[:19]) if start else datetime.now()
+        for l in se.get("l", []):
+            # ligne : [cip, théorique (ou null), total compté, minutes depuis le début (, hors liste, commentaire)]
+            cip, theo, total, minutes = l[0], l[1], int(l[2]), int(l[3] or 0)
+            off = int(l[4]) if len(l) > 4 else 0
+            comment = l[5] if len(l) > 5 else ""
+            offset = minutes * 60
+            cip = _full_cip(cip)
+            ref = refs.get(cip)
+            name, upb = (ref["name"], ref["units_per_box"]) if ref else names.get(cip, ("CIP " + cip, 1))
+            upb = max(1, int(upb or 1))
+            boxes, units = total // upb, total % upb
+            res = "S" if theo is None else ("C" if int(theo) == total else "E")
+            counts.append({
+                "id": "%s_%s" % (sid, cip), "session_id": sid, "session_type": stype,
+                "counted_at": (t0 + timedelta(seconds=int(offset or 0))).strftime("%Y-%m-%dT%H:%M:%S"),
+                "collaborator": collab, "cip": cip, "name": name, "units_per_box": upb, "theo": theo,
+                "boxes": boxes, "units": units, "total": total, "result": _RESULT_CODES.get(res, "SANSTHEO"),
+                "comment": comment or "", "off_list": int(off or 0), "device": device,
+            })
+        sessions.append({"id": sid, "type": stype, "collaborator": collab, "started_at": start,
+                         "finished_at": fin, "topo": None, "device": device})
+    sync({"device": device, "counts": counts, "sessions": sessions, "references": new_refs,
+          "collaborators": sorted(x for x in collabs if x)}, "optique")
+    return {"sessions": [{"type": s["type"], "collaborator": s["collaborator"], "finished_at": s["finished_at"],
+                          "n": sum(1 for x in counts if x["session_id"] == s["id"]),
+                          "ecarts": sum(1 for x in counts if x["session_id"] == s["id"] and x["result"] == "ECART")}
+                         for s in sessions]}
 
 
 def qr_svg(text):
@@ -969,7 +1048,7 @@ class Handler(BaseHTTPRequestHandler):
                 with open(os.path.join(RES_DIR, "web", "index.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
             if u.path == "/api/info":
-                return self._send(200, {"app": "inventaire-stups", "version": VERSION, "brand": BRAND,
+                return self._send(200, {"app": "inventaire-stups", "version": VERSION, "brand": BRAND, "mode": MODE,
                                         "url": server_url(), "time": now_iso(), "auth": self._authorized()})
             if not self._authorized():
                 return self._deny(u.path)
@@ -986,6 +1065,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"token": api_token(), "url": server_url(), "autostart": autostart_status()})
             if u.path == "/api/journal":
                 return self._send(200, read_journal())
+            if u.path == "/api/optical/stocks":
+                kind = (qs.get("type") or [lgo_pdf.RECEPTIONNES])[0]
+                if kind not in PDF_MAX_MINUTES:
+                    return self._send(400, {"error": "type inconnu"})
+                with db() as c:
+                    return self._send(200, optical_stocks(c, kind))
             with db() as c:
                 if u.path == "/api/counts":
                     return self._send(200, search_counts(c, qs))
@@ -1066,6 +1151,19 @@ class Handler(BaseHTTPRequestHandler):
                 st = set_autostart(bool(self._json().get("enable")))
                 journal("DEMARRAGE AUTO", self.client_address[0], "activé" if st["enabled"] else "désactivé")
                 return self._send(200, st)
+            if u.path == "/api/optical/chunk":
+                try:
+                    res = _assembler.add(self._json().get("text", ""), optical.KIND_INVENTAIRES)
+                except ValueError as e:
+                    return self._send(200, {"ok": False, "error": str(e)})
+                if res["complete"]:
+                    res["summary"] = import_optical(res.pop("data"))
+                    journal("IMPORT OPTIQUE", "douchette", "%d inventaire(s) reçu(s) en %d code(s)" % (len(res["summary"]["sessions"]), res["total"]))
+                    daily_backup()
+                else:
+                    res.pop("data", None)
+                res["ok"] = True
+                return self._send(200, res)
             if u.path == "/api/sync":
                 result = sync(self._json(), self.client_address[0])
                 daily_backup()
@@ -1148,13 +1246,16 @@ def main():
     daily_backup()
     api_token()
     journal("DEMARRAGE", "", "serveur v%s · %s" % (VERSION, server_url()))
-    httpd = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    httpd = ThreadingHTTPServer((BIND, PORT), Handler)
     url = server_url()
     print("=" * 60)
-    print(" " + "".join(BRAND) + " - serveur local  v" + VERSION)
+    print(" " + "".join(BRAND) + (" OPTIQUE (sans reseau)" if OPTIQUE else " - serveur local") + "  v" + VERSION)
     print("=" * 60)
-    print(" Adresse a saisir dans les smartphones :  " + url)
-    print(" Code d'appairage :                       " + api_token())
+    if OPTIQUE:
+        print(" Mode optique : aucun acces reseau. Echanges par codes (onglet Echange optique).")
+    else:
+        print(" Adresse a saisir dans les smartphones :  " + url)
+        print(" Code d'appairage :                       " + api_token())
     print(" Consultation sur ce PC :                 http://localhost:%d" % PORT)
     print(" Donnees :                                " + DATA_DIR)
     print(" Laissez cette fenetre ouverte. Ctrl+C pour arreter.")

@@ -6,11 +6,13 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../codes.dart';
+import '../config.dart';
 import '../db.dart';
 import '../models.dart';
 import '../sync.dart';
 import '../ui.dart';
 import 'count_screen.dart';
+import 'optical_screens.dart';
 import 'pickers.dart';
 import 'start_screens.dart';
 
@@ -395,7 +397,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
     if (!mounted) return;
     setState(() => _counts = v);
     await LocalDb.instance.saveTopo(widget.sessionId, _text());
-    await _doSync();
+    if (!kOptique) await _doSync();
   }
 
   Future<void> _doSync() async {
@@ -492,6 +494,24 @@ class _SummaryScreenState extends State<SummaryScreen> {
             tile(_n(Result.sansTheo), 'SANS THÉO', Result.sansTheo),
           ]),
           const SizedBox(height: 12),
+          if (kOptique)
+            CardBox(
+              color: C.priBg,
+              border: C.pri,
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Text('Enregistré sur le téléphone. Transmettez-le au PC par la douchette '
+                    '(dans les 30 min pour pouvoir mettre à jour le LGO).',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OpticalSendScreen())),
+                  icon: const Icon(Icons.qr_code_2),
+                  label: const Text('Transférer au PC (douchette)'),
+                ),
+              ]),
+            )
+          else
           CardBox(
             padding: const EdgeInsets.all(12),
             child: Row(children: [

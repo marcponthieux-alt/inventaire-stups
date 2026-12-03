@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config.dart';
 import '../sync.dart';
 import '../ui.dart';
 import 'scan_screen.dart';
@@ -53,6 +54,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Réglages')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
+        if (kOptique) ...[
+          const Text('Version optique', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          const Text('Aucune connexion réseau. Les stocks du LGO sont lus sur l\'écran du PC (QR codes) '
+              'et les inventaires sont transmis au PC par la douchette (DataMatrix).',
+              style: TextStyle(color: C.muted)),
+        ] else ...[
         const Text('Serveur (PC de l\'officine)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         const Text('Sur le PC, onglet Réglages de la page de consultation : scannez le QR code ou recopiez l\'adresse.',
@@ -77,9 +85,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Text(_testing ? 'Test en cours…' : 'Tester et enregistrer'),
         ),
         if (_status != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_status!)),
+        ],
         const SizedBox(height: 28),
         Text('Identifiant du téléphone : ${Prefs.device}', style: const TextStyle(color: C.muted, fontSize: 12)),
-        const Text('Version 1.4.1', style: TextStyle(color: C.muted, fontSize: 12)),
+        Text('Version 1.5.0${kOptique ? ' · optique' : ''}', style: TextStyle(color: C.muted, fontSize: 12)),
         const SizedBox(height: 16),
         const BrandMark(size: 15),
       ]),

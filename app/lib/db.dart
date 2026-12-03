@@ -376,6 +376,39 @@ class LocalDb {
     }
   }
 
+  // ------------------------------------------------------------ transfert optique
+
+  /// Inventaires terminés pas encore transmis au PC.
+  Future<List<Map<String, dynamic>>> pendingOpticalSessions() async {
+    final d = await db;
+    return d.query('sessions', where: 'finished = 1 AND synced = 0', orderBy: 'started_at');
+  }
+
+  Future<int> pendingOpticalCount() async {
+    final d = await db;
+    final r = await d.rawQuery('SELECT COUNT(*) AS n FROM sessions WHERE finished = 1 AND synced = 0');
+    return (r.first['n'] as num).toInt();
+  }
+
+  Future<void> markSessionsTransferred(List<String> ids) async {
+    final d = await db;
+    await d.transaction((t) async {
+      for (final id in ids) {
+        await t.update('sessions', {'synced': 1}, where: 'id = ?', whereArgs: [id]);
+        await t.update('counts', {'synced': 1}, where: 'session_id = ?', whereArgs: [id]);
+      }
+      await t.update('refs', {'dirty': 0}, where: 'dirty = 1');
+    });
+  }
+
+  /// Dates de mise à jour LGO reçues du PC (QR des stocks).
+  Future<void> setLgoDates(Map<String, String> dates) async {
+    final d = await db;
+    for (final e in dates.entries) {
+      await d.update('refs', {'lgo_date': e.value}, where: 'cip = ?', whereArgs: [e.key]);
+    }
+  }
+
   /// Dernier comptage enregistré (tous téléphones confondus après synchro).
   Future<CountRecord?> lastCount() async {
     final d = await db;

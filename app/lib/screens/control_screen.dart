@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config.dart';
 import '../db.dart';
 import '../models.dart';
 import '../sync.dart';
@@ -32,8 +33,8 @@ class _ControlScreenState extends State<ControlScreen> with StocksFetcher {
   void initState() {
     super.initState();
     _load();
-    fetchStocks('INVENTAIRE');
-    if (widget.proposal == null) {
+    if (!kOptique) fetchStocks('INVENTAIRE');
+    if (widget.proposal == null && !kOptique) {
       SyncService.run().then((r) {
         if (!mounted) return;
         setState(() => _syncMsg = r.ok ? 'Données à jour avec le PC' : 'Hors connexion : données du ${_lastSync()}');

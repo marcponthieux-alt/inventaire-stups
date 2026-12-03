@@ -9,7 +9,9 @@ import pathlib
 import re
 import sys
 
-root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+root = pathlib.Path(args[0] if args else ".")
+OPTIQUE = "--optique" in sys.argv  # 2e application, installable à côté de la version réseau
 manifest = root / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
 s = manifest.read_text(encoding="utf-8")
 
@@ -20,7 +22,8 @@ perms = (
 if "android.permission.INTERNET" not in s:
     s = s.replace("<application", perms + "    <application", 1)
 
-s = re.sub(r'android:label="[^"]*"', 'android:label="Alice Inventaire Stupéfiants"', s, count=1)
+s = re.sub(r'android:label="[^"]*"',
+           'android:label="%s"' % ("Alice Inv. Stup Optique" if OPTIQUE else "Alice Inventaire Stupéfiants"), s, count=1)
 if "usesCleartextTraffic" not in s:
     s = s.replace("<application", '<application\n        android:usesCleartextTraffic="true"', 1)
 
@@ -86,7 +89,7 @@ for name in ("build.gradle.kts", "build.gradle"):
 
 # Icône « Alice Inventaire Stupéfiants » (générée par tool/make_icon.py)
 import shutil
-icons = pathlib.Path(__file__).parent / "icon"
+icons = pathlib.Path(__file__).parent / ("icon_optique" if OPTIQUE else "icon")
 res = root / "android" / "app" / "src" / "main" / "res"
 for d in icons.glob("mipmap-*"):
     for f in d.glob("*.png"):
@@ -103,3 +106,13 @@ for d in icons.glob("mipmap-*"):
 (res / "values" / "ic_launcher_background.xml").write_text(
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
     '    <color name="ic_launcher_background">#00000000</color>\n</resources>\n', encoding="utf-8")
+
+# identifiant distinct pour la version optique (les deux applications coexistent sur le téléphone)
+for name in ("build.gradle.kts", "build.gradle"):
+    g = root / "android" / "app" / name
+    if g.exists():
+        t = g.read_text(encoding="utf-8")
+        t = re.sub(r'(applicationId\s*=?\s*")([^"]+?)(\.optique)?(")',
+                   lambda m: m.group(1) + m.group(2) + (".optique" if OPTIQUE else "") + m.group(4), t, count=1)
+        g.write_text(t, encoding="utf-8")
+        break

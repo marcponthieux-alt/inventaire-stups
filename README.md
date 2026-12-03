@@ -59,3 +59,12 @@ Fichier `.txt` à positions fixes, conforme au format « AliceInventaireStup » 
 | Désignation | 22 | 40 |
 
 La date de génération du fichier devient la date de mise à jour LGO des références exportées.
+
+## Version optique (sans réseau)
+
+Deuxième version, installable à côté de la version réseau : `InventaireStups-Optique.apk` + `InventaireStups-Serveur-Optique.exe`.
+
+- Le programme PC n'écoute que le PC lui-même (`http://localhost:8766`) : aucun accès réseau, aucun réglage de pare-feu.
+- **PC → téléphone** : onglet « Échange optique », bouton « Stupéfiants réceptionnés » ou « Inventaire » ; le PC affiche le(s) QR code(s) des stocks (PDF du LGO de moins de 30 min), le téléphone les lit avec sa caméra.
+- **Téléphone → PC** : en fin d'inventaire, « Transférer au PC » ; le téléphone affiche un ou plusieurs DataMatrix (défilement automatique), lus à la douchette dans le champ de l'onglet « Échange optique ». Ordre libre, doublons ignorés, code erroné refusé (clé de contrôle).
+- Les codes ne contiennent que des chiffres (fiable avec une douchette en mode clavier). Les photos de bons de livraison restent sur le téléphone.

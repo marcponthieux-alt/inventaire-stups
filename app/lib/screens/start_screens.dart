@@ -8,10 +8,12 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
+import '../config.dart';
 import '../db.dart';
 import '../models.dart';
 import '../sync.dart';
 import '../ui.dart';
+import 'optical_screens.dart';
 import 'pickers.dart';
 import 'session_screen.dart';
 import 'sheet_screen.dart';
@@ -134,8 +136,12 @@ class StocksCard extends StatelessWidget {
           Text('${s.source}\nGénéré il y a ${s.ageMinutes} min · ${s.rows.length} produit(s)',
               style: const TextStyle(fontWeight: FontWeight.w700, color: C.ok))
         else
-          Text('Générez le PDF depuis le LGO dans le dossier AliceInventaireStup du PC '
-              '(valable $maxMinutes min), puis récupérez-le ici.',
+          Text(
+              kOptique
+                  ? 'Enregistrez le PDF depuis le LGO dans le dossier du PC (valable $maxMinutes min). '
+                      'Sur le PC : onglet « Échange optique », puis lisez le QR code avec ce téléphone.'
+                  : 'Générez le PDF depuis le LGO dans le dossier AliceInventaireStup du PC '
+                      '(valable $maxMinutes min), puis récupérez-le ici.',
               style: const TextStyle(color: C.muted, fontSize: 13)),
         if (error != null)
           Padding(
@@ -147,8 +153,10 @@ class StocksCard extends StatelessWidget {
           onPressed: loading ? null : onFetch,
           icon: loading
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.download),
-          label: Text(s == null ? fetchLabel : 'Actualiser depuis le PC'),
+              : Icon(kOptique ? Icons.qr_code_scanner : Icons.download),
+          label: Text(kOptique
+              ? (s == null ? 'Lire les stocks affichés sur le PC' : 'Relire les stocks du PC')
+              : (s == null ? fetchLabel : 'Actualiser depuis le PC')),
         ),
         Align(
           alignment: Alignment.centerRight,
@@ -169,6 +177,21 @@ mixin StocksFetcher<T extends StatefulWidget> on State<T> {
   String? stocksError;
 
   Future<void> fetchStocks(String type) async {
+    if (kOptique) {
+      // version optique : lecture des QR codes affichés par le PC
+      final snap = await Navigator.push<StockSnapshot>(
+          context, MaterialPageRoute(builder: (_) => OpticalReceiveScreen(expectedType: type)));
+      if (!mounted || snap == null) return;
+      setState(() {
+        if (snap.ageMinutes > 30) {
+          stocksError = 'Le PDF lu sur le PC date de ${snap.ageMinutes} min (maximum 30 min) : regénérez-le depuis le LGO.';
+        } else {
+          snapshot = snap;
+          stocksError = null;
+        }
+      });
+      return;
+    }
     setState(() {
       loadingStocks = true;
       stocksError = null;
@@ -205,7 +228,7 @@ class _ReceptionStartScreenState extends State<ReceptionStartScreen> with Stocks
   @override
   void initState() {
     super.initState();
-    fetchStocks('RECEPTIONNES');
+    if (!kOptique) fetchStocks('RECEPTIONNES');
   }
 
   Future<void> _start() async {
@@ -289,7 +312,7 @@ class _LibreStartScreenState extends State<LibreStartScreen> with StocksFetcher 
   @override
   void initState() {
     super.initState();
-    fetchStocks('INVENTAIRE');
+    if (!kOptique) fetchStocks('INVENTAIRE');
   }
 
   @override

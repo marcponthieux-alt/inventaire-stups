@@ -57,6 +57,7 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div class="status" id="status">Serveur actif</div><div class="brand" id="brand"></div></div>
 </div>
 <div class="wrap"><nav id="nav">
+<button data-t="optic" class="hide" id="tabOptic">Échange optique</button>
 <button data-t="hist" class="on">Historique</button>
 <button data-t="topos">Topos d'inventaire</button>
 <button data-t="ecarts">Écarts en cours <span class="badge hide" id="nbEcarts"></span></button>
@@ -69,6 +70,28 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 </nav></div>
 </header>
 <main class="wrap">
+
+<section id="t-optic" class="hide">
+<div class="grid">
+<div class="main card side">
+<b style="font-size:17px">1 · Recevoir les inventaires du téléphone (douchette)</b>
+<div class="hint">Sur le téléphone : « Transférer au PC ». Cliquez dans le champ ci-dessous, puis scannez chaque code affiché par le téléphone, dans n'importe quel ordre. Un code déjà lu est ignoré.</div>
+<input id="optIn" autocomplete="off" placeholder="Cliquez ici puis scannez avec la douchette" style="height:58px;font-size:18px;border:3px solid var(--pri)">
+<div id="optFocus" class="hint" style="color:var(--warn);font-weight:700"></div>
+<div id="optProg" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+<div id="optMsg" style="font-weight:700"></div>
+<div id="optDone"></div>
+</div>
+<div class="side card">
+<b style="font-size:17px">2 · Envoyer les stocks au téléphone</b>
+<div class="hint">Enregistrez d'abord le PDF depuis le LGO dans le dossier du PC (onglet PDF du LGO, valable 30 min). Sur le téléphone : « Lire les stocks du PC », puis visez l'écran.</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b p" onclick="optStocks('RECEPTIONNES')">Stupéfiants réceptionnés</button><button class="b p" onclick="optStocks('INVENTAIRE')">Inventaire</button></div>
+<div id="optStockInfo" class="hint"></div>
+<div id="optQr" style="display:flex;justify-content:center"></div>
+<div id="optQrIdx" style="text-align:center;font-weight:800"></div>
+</div>
+</div>
+</section>
 
 <section id="t-hist">
 <div class="last" id="lastInv">Dernier inventaire : —</div>
@@ -189,6 +212,7 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <section id="t-cfg" class="hide">
 <div class="grid">
 <div class="main card side">
+<div class="netOnly" style="display:flex;flex-direction:column;gap:12px">
 <b>Appairage de l'application smartphone</b>
 <div>Dans l'application : <b>Réglages → Scanner le QR code du PC</b>. Ou saisissez l'adresse et le code :</div>
 <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:center">
@@ -204,6 +228,7 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><img id="qrWeb" src="/qr-web.svg" alt="QR code de consultation" style="width:140px;height:140px">
 <div class="hint">Scannez avec l'appareil photo du téléphone : la page de consultation s'ouvre et reste autorisée sur ce téléphone.</div></div>
 <hr style="border:0;border-top:1px solid var(--line);width:100%">
+</div>
 <b>Démarrage automatique</b>
 <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="autoStart" style="height:auto"> Lancer le serveur automatiquement à l'ouverture de session Windows</label>
 <div class="hint" id="autoHint"></div>
@@ -441,10 +466,45 @@ $("csvFile").onchange = async (e) => {
   toast(r.imported+" référence(s) importée(s)"); e.target.value=""; loadRefs();
 };
 
+// ---------------------------------------------------------------- échange optique
+let optCodes = [], optIdx = 0, optTimer = null;
+async function optStocks(kind){
+  clearInterval(optTimer); $("optQr").innerHTML = ""; $("optQrIdx").textContent = ""; $("optStockInfo").textContent = "Préparation…";
+  const d = await api("/api/optical/stocks?type=" + kind);
+  if (!d.found) { $("optStockInfo").innerHTML = `<span style="color:var(--ko);font-weight:700">${esc(d.reason)}</span>`; return; }
+  $("optStockInfo").innerHTML = `<b>${kind==="RECEPTIONNES"?"Stupéfiants réceptionnés":"Inventaire"}</b> · PDF généré il y a ${d.age_minutes} min · ${d.n} produit(s) · ${d.codes.length} code(s)`;
+  optCodes = d.codes; optIdx = 0;
+  const show = () => { $("optQr").innerHTML = optCodes[optIdx].replace("<svg", '<svg style="width:340px;height:340px"'); $("optQrIdx").textContent = optCodes.length > 1 ? `Code ${optIdx+1} / ${optCodes.length} (défilement automatique)` : ""; optIdx = (optIdx + 1) % optCodes.length; };
+  show(); if (optCodes.length > 1) optTimer = setInterval(show, 1200);
+}
+let optTimerIn = null;
+async function optSubmit(){
+  const text = $("optIn").value.trim(); $("optIn").value = ""; if (!text) return;
+  const r = await api("/api/optical/chunk", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({text})});
+  if (!r.ok) { $("optMsg").innerHTML = `<span style="color:var(--ko)">✗ ${esc(r.error)}</span>`; return; }
+  let pills = ""; for (let i = 1; i <= r.total; i++) pills += `<span class="chip ${r.received.includes(i)?"CONFORME":"SANSTHEO"}" style="font-size:14px;padding:6px 12px">${r.received.includes(i)?"✓":"○"} Code ${i}</span>`;
+  $("optProg").innerHTML = pills;
+  if (r.complete) {
+    $("optMsg").innerHTML = `<span style="color:var(--ok)">✓ Transfert terminé : ${r.total} code(s) lus</span>`;
+    $("optDone").innerHTML = r.summary.sessions.map(s => `<div class="card" style="padding:10px;margin-top:6px"><b>${typeLabel[s.type]||esc(s.type)}</b> · ${esc(s.collaborator)} · terminé le ${fmtDate(s.finished_at||"")} · ${s.n} réf.${s.ecarts?` · <span class="chip ECART">${s.ecarts} ÉCART</span>`:' · <span class="chip CONFORME">CONFORME</span>'}</div>`).join("") +
+      '<div class="hint" style="margin-top:8px">Sur le téléphone, touchez « Le PC a tout reçu ». Les inventaires sont prêts dans l\'onglet Export LGO (30 min).</div>';
+    loadLgo();
+  } else {
+    $("optMsg").innerHTML = `<span style="color:var(--pri)">Code ${r.part} lu · encore ${r.total - r.received.length} code(s) à scanner</span>`; $("optDone").innerHTML = "";
+  }
+}
+$("optIn").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); clearTimeout(optTimerIn); optSubmit(); } });
+$("optIn").addEventListener("input", () => { clearTimeout(optTimerIn); optTimerIn = setTimeout(optSubmit, 800); });
+$("optIn").addEventListener("blur", () => { $("optFocus").textContent = "⚠ Cliquez dans le champ avant de scanner (sinon les chiffres partent ailleurs)."; });
+$("optIn").addEventListener("focus", () => { $("optFocus").textContent = ""; });
+
+async function loadOptic(){ $("optIn").focus(); }
+
 async function loadCfg(){
   const info = await api("/api/info"); $("cfgUrl").textContent = info.url;
   try {
     const sec = await api("/api/security"); $("cfgToken").textContent = sec.token;
+    if (info.mode === "optique") $("addr").textContent = "Mode optique : aucun accès réseau, échanges par codes à l'écran";
     $("autoStart").checked = sec.autostart.enabled; $("autoStart").disabled = !sec.autostart.supported;
     $("autoHint").textContent = sec.autostart.supported ? "Le serveur démarre réduit dans la barre des tâches, sans ouvrir le navigateur." : "Disponible avec le programme Windows (.exe).";
   } catch(e) { $("cfgToken").textContent = "(visible uniquement sur le PC serveur)"; $("regenTok").classList.add("hide"); $("autoStart").disabled = true; }
@@ -464,11 +524,19 @@ $("autoStart").onchange = async (e) => {
 window.delCollab = async (n) => { await api("/api/collaborators/"+n,{method:"DELETE"}); loadCfg(); };
 $("addCollab").onclick = async () => { const f=$("newFirst").value.trim(); if(!f) return; await api("/api/collaborators",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({first:f,last:$("newLast").value})}); $("newFirst").value=""; $("newLast").value=""; loadCfg(); };
 
-function load(t){ ({hist:()=>{loadLast(); return loadHist();}, topos:loadTopos, ecarts:loadEcarts, rot:loadRot, lgo:loadLgo, pdf:loadPdf, bons:loadBons, refs:loadRefs, cfg:()=>{loadFmt(); return loadCfg();}})[t]().catch(e => toast("Erreur : "+e.message)); }
+function load(t){ ({hist:()=>{loadLast(); return loadHist();}, topos:loadTopos, ecarts:loadEcarts, optic:loadOptic, rot:loadRot, lgo:loadLgo, pdf:loadPdf, bons:loadBons, refs:loadRefs, cfg:()=>{loadFmt(); return loadCfg();}})[t]().catch(e => toast("Erreur : "+e.message)); }
 async function heartbeat(){
-  try { const i = await api("/api/info"); $("brand").innerHTML = (i.brand||[]).map(w=>`<span>${esc(w)}</span>`).join(""); $("brand").title = "v"+i.version; $("addr").textContent = "Adresse pour les smartphones : "+i.url; $("status").textContent="Serveur actif"; loadEcarts(); loadLgo(); }
+  try { const i = await api("/api/info"); if (i.mode === "optique") { $("brand").innerHTML = (i.brand||[]).map(w=>`<span>${esc(w)}</span>`).join("") + ' <span style="color:#344054">· OPTIQUE</span>'; $("addr").textContent = "Mode optique : aucun accès réseau · échanges par codes à l'écran"; $("status").textContent="Serveur actif"; loadEcarts(); loadLgo(); return; } $("brand").innerHTML = (i.brand||[]).map(w=>`<span>${esc(w)}</span>`).join(""); $("brand").title = "v"+i.version; $("addr").textContent = "Adresse pour les smartphones : "+i.url; $("status").textContent="Serveur actif"; loadEcarts(); loadLgo(); }
   catch(e){ $("status").textContent="Serveur arrêté"; $("status").style.background="var(--kobg)"; $("status").style.color="var(--ko)"; }
 }
+(async () => {
+  const i = await api("/api/info").catch(() => ({}));
+  if (i.mode === "optique") {
+    $("tabOptic").classList.remove("hide");
+    document.querySelectorAll(".netOnly").forEach(x => x.classList.add("hide"));
+    $("tabOptic").click();
+  }
+})();
 heartbeat(); setInterval(heartbeat, 30000); loadLast(); loadHist();
 </script>
 </body>
