@@ -71,6 +71,28 @@ class _ControlScreenState extends State<ControlScreen> with StocksFetcher {
     });
   }
 
+  /// Liste proposée par le PC (QR) : elle remplace la liste calculée par le téléphone.
+  @override
+  void onSnapshot(StockSnapshot s) {
+    final list = s.list;
+    if (list == null) return;
+    () async {
+      final entries = <ControlEntry>[];
+      for (final cip in list) {
+        final r = await LocalDb.instance.refByCip(cip);
+        if (r != null) entries.add(ControlEntry(ref: r));
+      }
+      if (!mounted) return;
+      setState(() {
+        _entries = entries;
+        _selected
+          ..clear()
+          ..addAll(entries.map((e) => e.ref.cip));
+        _syncMsg = 'Liste reçue du PC : ${entries.length} référence(s)';
+      });
+    }();
+  }
+
   Future<void> _changeDays(int d) async {
     _days = d < 1 ? 1 : d;
     await Prefs.setRotationDays(_days);
@@ -128,7 +150,7 @@ class _ControlScreenState extends State<ControlScreen> with StocksFetcher {
                 error: stocksError,
                 fetchLabel: 'Récupérer les stocks du LGO',
                 maxMinutes: 30,
-                onFetch: () => fetchStocks('INVENTAIRE'),
+                onFetch: () => fetchStocks('INVENTAIRE', accept: {'INVENTAIRE', 'LISTE'}),
                 onPhoto: photoStocks,
               ),
               const SizedBox(height: 12),

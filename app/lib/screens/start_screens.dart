@@ -133,7 +133,10 @@ class StocksCard extends StatelessWidget {
         ]),
         const SizedBox(height: 6),
         if (s != null)
-          Text('${s.source}\nGénéré il y a ${s.ageMinutes} min · ${s.rows.length} produit(s)',
+          Text(
+              s.hasStocks
+                  ? '${s.source}\nGénéré il y a ${s.ageMinutes} min · ${s.rows.length} produit(s)'
+                  : '${s.source}\nStocks théoriques à saisir sur le téléphone',
               style: const TextStyle(fontWeight: FontWeight.w700, color: C.ok))
         else
           Text(
@@ -176,20 +179,24 @@ mixin StocksFetcher<T extends StatefulWidget> on State<T> {
   bool loadingStocks = false;
   String? stocksError;
 
-  Future<void> fetchStocks(String type) async {
+  /// Appelé quand de nouveaux stocks (ou une liste du PC) sont chargés.
+  void onSnapshot(StockSnapshot s) {}
+
+  Future<void> fetchStocks(String type, {Set<String>? accept}) async {
     if (kOptique) {
       // version optique : lecture des QR codes affichés par le PC
       final snap = await Navigator.push<StockSnapshot>(
-          context, MaterialPageRoute(builder: (_) => OpticalReceiveScreen(expectedType: type)));
+          context, MaterialPageRoute(builder: (_) => OpticalReceiveScreen(accept: accept ?? {type})));
       if (!mounted || snap == null) return;
       setState(() {
-        if (snap.ageMinutes > 30) {
+        if (snap.hasStocks && snap.ageMinutes > 30) {
           stocksError = 'Le PDF lu sur le PC date de ${snap.ageMinutes} min (maximum 30 min) : regénérez-le depuis le LGO.';
         } else {
           snapshot = snap;
           stocksError = null;
         }
       });
+      if (snapshot == snap) onSnapshot(snap);
       return;
     }
     setState(() {
@@ -203,6 +210,7 @@ mixin StocksFetcher<T extends StatefulWidget> on State<T> {
       if (snap != null) snapshot = snap;
       stocksError = snap == null ? err : null;
     });
+    if (snap != null) onSnapshot(snap);
   }
 
   Future<void> photoStocks() async {
@@ -234,7 +242,7 @@ class _ReceptionStartScreenState extends State<ReceptionStartScreen> with Stocks
   Future<void> _start() async {
     final s = snapshot;
     final items = <SessionItem>[];
-    if (s != null) {
+    if (s != null && s.isReceptionList) {
       for (final r in s.rows) {
         var ref = await LocalDb.instance.refByCip(r.cip);
         if (ref == null && mounted) ref = await createRefDialog(context, cip: r.cip);
@@ -261,10 +269,32 @@ class _ReceptionStartScreenState extends State<ReceptionStartScreen> with Stocks
                 error: stocksError,
                 fetchLabel: 'Récupérer la liste des réceptionnés',
                 maxMinutes: 30,
-                onFetch: () => fetchStocks('RECEPTIONNES'),
+                onFetch: () => fetchStocks('RECEPTIONNES', accept: {'RECEPTIONNES', 'INVENTAIRE'}),
                 onPhoto: photoStocks,
               ),
-              if (s != null) ...[
+              if (!kOptique)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: loadingStocks ? null : () => fetchStocks('INVENTAIRE'),
+                    child: const Text('ou utiliser le PDF « Inventaire » (stocks sans liste)'),
+                  ),
+                ),
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  '« Stupéfiants réceptionnés » : liste des produits + stocks.\n'
+                  '« Inventaire » : stocks seulement ; inventoriez à partir de la caisse et du bon de livraison.',
+                  style: TextStyle(fontSize: 12, color: C.muted),
+                ),
+              ),
+              if (s != null && !s.isReceptionList)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text('Pas de liste : scannez chaque boîte de la caisse. Le stock théorique est repris du PDF « Inventaire ».',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                ),
+              if (s != null && s.isReceptionList) ...[
                 const SizedBox(height: 12),
                 Text('Produits réceptionnés à inventorier (${s.rows.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
@@ -286,7 +316,11 @@ class _ReceptionStartScreenState extends State<ReceptionStartScreen> with Stocks
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: FilledButton(
               onPressed: s == null ? null : _start,
-              child: Text(s == null ? 'Récupérez d\'abord la liste' : 'Démarrer l\'inventaire (${s.rows.length})'),
+              child: Text(s == null
+                  ? 'Récupérez d\'abord les stocks'
+                  : s.isReceptionList
+                      ? 'Démarrer l\'inventaire (${s.rows.length})'
+                      : 'Démarrer l\'inventaire (sans liste)'),
             ),
           ),
           TextButton(

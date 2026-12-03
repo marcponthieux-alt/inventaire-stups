@@ -274,6 +274,8 @@ class StockSnapshot {
   final DateTime fetchedAt;
   final int ageAtFetch; // minutes
   final List<StockRow> rows;
+  final List<String>? list; // liste de contrôle proposée par le PC (faibles rotations / écarts)
+  final String? listKind;
 
   StockSnapshot({
     required this.type,
@@ -282,10 +284,17 @@ class StockSnapshot {
     required this.fetchedAt,
     required this.ageAtFetch,
     required this.rows,
+    this.list,
+    this.listKind,
   });
+
+  bool get hasStocks => rows.isNotEmpty;
+  bool get isReceptionList => type == 'RECEPTIONNES' || type == 'PHOTO';
 
   int get ageMinutes => ageAtFetch + DateTime.now().difference(fetchedAt).inMinutes;
   Map<String, int> get stocks => {for (final r in rows) r.cip: r.stock};
 
-  String get label => '$source · généré il y a $ageMinutes min · ${rows.length} produit(s)';
+  String get label => hasStocks
+      ? '$source · généré il y a $ageMinutes min · ${rows.length} produit(s)'
+      : '$source · sans stocks';
 }

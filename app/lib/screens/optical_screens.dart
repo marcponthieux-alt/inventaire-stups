@@ -202,8 +202,8 @@ class _OpticalSendScreenState extends State<OpticalSendScreen> {
 
 /// Lit les QR codes des stocks affichés par le PC. Retourne un [StockSnapshot] ou null.
 class OpticalReceiveScreen extends StatefulWidget {
-  final String expectedType; // RECEPTIONNES ou INVENTAIRE
-  const OpticalReceiveScreen({super.key, required this.expectedType});
+  final Set<String> accept; // RECEPTIONNES, INVENTAIRE, LISTE
+  const OpticalReceiveScreen({super.key, required this.accept});
   @override
   State<OpticalReceiveScreen> createState() => _OpticalReceiveScreenState();
 }
@@ -234,11 +234,10 @@ class _OpticalReceiveScreenState extends State<OpticalReceiveScreen> {
         _done = true;
         final snap = await _toSnapshot(Map<String, dynamic>.from(msg as Map));
         if (!mounted) return;
-        if (snap.type != widget.expectedType) {
+        if (!widget.accept.contains(snap.type)) {
           _done = false;
-          setState(() => _hint = snap.type == 'RECEPTIONNES'
-              ? 'Le PC affiche les « Stupéfiants réceptionnés » : choisissez « Inventaire » sur le PC.'
-              : 'Le PC affiche l\'« Inventaire » : choisissez « Stupéfiants réceptionnés » sur le PC.');
+          setState(() => _hint = 'Ce code (${_typeLabel(snap.type)}) n\'est pas prévu pour cet écran : '
+              'sur le PC, choisissez ${widget.accept.map(_typeLabel).join(' ou ')}.');
           return;
         }
         Navigator.pop(context, snap);
@@ -248,6 +247,13 @@ class _OpticalReceiveScreenState extends State<OpticalReceiveScreen> {
       }
     }
   }
+
+  static String _typeLabel(String t) => switch (t) {
+        'RECEPTIONNES' => '« Stupéfiants réceptionnés »',
+        'INVENTAIRE' => '« Inventaire »',
+        'LISTE' => 'une liste de contrôle',
+        _ => t,
+      };
 
   Future<StockSnapshot> _toSnapshot(Map<String, dynamic> m) async {
     final db = LocalDb.instance;
@@ -271,16 +277,23 @@ class _OpticalReceiveScreenState extends State<OpticalReceiveScreen> {
         known: ref != null,
       ));
     }
-    final g = DateTime.tryParse(m['g'] as String) ?? DateTime.now();
     final n = DateTime.tryParse(m['n'] as String) ?? DateTime.now();
+    final g = DateTime.tryParse((m['g'] ?? '') as String) ?? n;
     final type = m['k'] as String;
+    final list = (m['list'] as List?)?.map((e) => full(e.toString())).toList();
     return StockSnapshot(
       type: type,
-      source: type == 'RECEPTIONNES' ? 'QR du PC · « Stupéfiants réceptionnés »' : 'QR du PC · « Inventaire »',
-      generatedAt: m['g'] as String,
+      source: switch (type) {
+        'RECEPTIONNES' => 'QR du PC · « Stupéfiants réceptionnés »',
+        'LISTE' => rows.isEmpty ? 'Liste du PC (${list?.length ?? 0} réf.)' : 'Liste du PC (${list?.length ?? 0} réf.) + PDF « Inventaire »',
+        _ => 'QR du PC · « Inventaire »',
+      },
+      generatedAt: (m['g'] ?? m['n']) as String,
       fetchedAt: DateTime.now(),
       ageAtFetch: n.difference(g).inMinutes,
       rows: rows,
+      list: list,
+      listKind: m['lk'] as String?,
     );
   }
 
@@ -307,7 +320,8 @@ class _OpticalReceiveScreenState extends State<OpticalReceiveScreen> {
             decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
             child: Text(
               _hint ??
-                  'Sur le PC : onglet « Échange optique » › « ${widget.expectedType == 'RECEPTIONNES' ? 'Stupéfiants réceptionnés' : 'Inventaire'} ». '
+                  'Sur le PC : onglet « Échange optique » › ${widget.accept.where((t) => t != 'LISTE').map(_typeLabel).join(' ou ')}'
+                      '${widget.accept.contains('LISTE') ? ', ou bouton « Envoyer cette liste au téléphone »' : ''}. '
                       'Visez le QR code affiché à l\'écran (plusieurs codes : ils défilent seuls).',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),

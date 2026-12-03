@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import lgo_pdf
 import optical
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
 # « reseau » : les smartphones se synchronisent par le Wi-Fi.
 # « optique » : aucun accès réseau ; échanges par codes affichés à l'écran (QR -> caméra, DataMatrix -> douchette).
@@ -917,7 +917,24 @@ def optical_stocks(c, kind):
                "r": [[_short_cip(r["cip"]), r["stock"]] for r in res["rows"]], "lgo": lgo}
     frames = optical.encode(payload, optical.KIND_STOCKS, chunk=700)  # QR moins denses, défilement
     return {"found": True, "type": kind, "file": res["file"], "generated_at": res["generated_at"],
-            "age_minutes": res["age_minutes"], "n": len(res["rows"]),
+            "age_minutes": res["age_minutes"], "n": len(res["rows"]), "n_lgo": len(lgo),
+            "codes": [qr_svg(f).decode("utf-8") for f in frames]}
+
+
+def optical_list(c, list_kind, cips):
+    """Liste de contrôle (faibles rotations / écarts) pour le téléphone, avec les stocks du PDF
+    « Inventaire » s'il a moins de 30 min (sinon la liste seule : stocks à saisir sur le téléphone)."""
+    if not cips:
+        raise ValueError("Aucune référence sélectionnée")
+    stocks = find_stocks(c, lgo_pdf.INVENTAIRE)
+    lgo = {_short_cip(k): v[:10].replace("-", "") for k, v in lgo_dates(c).items() if v}
+    payload = {"v": 1, "k": "LISTE", "lk": list_kind, "list": [_short_cip(x) for x in cips],
+               "g": stocks["generated_at"] if stocks["found"] else None, "n": now_iso(),
+               "r": [[_short_cip(r["cip"]), r["stock"]] for r in stocks["rows"]] if stocks["found"] else [],
+               "lgo": lgo}
+    frames = optical.encode(payload, optical.KIND_STOCKS, chunk=700)
+    return {"n_list": len(cips), "with_stocks": stocks["found"], "age_minutes": stocks.get("age_minutes"),
+            "reason": None if stocks["found"] else stocks["reason"], "n_lgo": len(lgo),
             "codes": [qr_svg(f).decode("utf-8") for f in frames]}
 
 
@@ -1151,6 +1168,10 @@ class Handler(BaseHTTPRequestHandler):
                 st = set_autostart(bool(self._json().get("enable")))
                 journal("DEMARRAGE AUTO", self.client_address[0], "activé" if st["enabled"] else "désactivé")
                 return self._send(200, st)
+            if u.path == "/api/optical/list":
+                body = self._json()
+                with db() as c:
+                    return self._send(200, optical_list(c, body.get("kind", "ROTATION"), body.get("cips", [])))
             if u.path == "/api/optical/chunk":
                 try:
                     res = _assembler.add(self._json().get("text", ""), optical.KIND_INVENTAIRES)
