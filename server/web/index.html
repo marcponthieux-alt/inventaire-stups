@@ -474,7 +474,7 @@ async function optStocks(kind){
   if (!d.found) { $("optStockInfo").innerHTML = `<span style="color:var(--ko);font-weight:700">${esc(d.reason)}</span>`; return; }
   $("optStockInfo").innerHTML = `<b>${kind==="RECEPTIONNES"?"Stupéfiants réceptionnés":"Inventaire"}</b> · PDF généré il y a ${d.age_minutes} min · ${d.n} produit(s) · ${d.codes.length} code(s)`;
   optCodes = d.codes; optIdx = 0;
-  const show = () => { $("optQr").innerHTML = optCodes[optIdx].replace("<svg", '<svg style="width:340px;height:340px"'); $("optQrIdx").textContent = optCodes.length > 1 ? `Code ${optIdx+1} / ${optCodes.length} (défilement automatique)` : ""; optIdx = (optIdx + 1) % optCodes.length; };
+  const show = () => { $("optQr").innerHTML = optCodes[optIdx].replace("<svg", '<svg style="width:420px;height:420px;max-width:90vw;max-height:90vw;background:#fff"'); $("optQrIdx").textContent = optCodes.length > 1 ? `Code ${optIdx+1} / ${optCodes.length} (défilement automatique)` : ""; optIdx = (optIdx + 1) % optCodes.length; };
   show(); if (optCodes.length > 1) optTimer = setInterval(show, 1200);
 }
 let optTimerIn = null;

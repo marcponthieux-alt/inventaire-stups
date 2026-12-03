@@ -915,7 +915,7 @@ def optical_stocks(c, kind):
     lgo = {_short_cip(k): v[:10].replace("-", "") for k, v in lgo_dates(c).items() if v}
     payload = {"v": 1, "k": kind, "g": res["generated_at"], "n": now_iso(),
                "r": [[_short_cip(r["cip"]), r["stock"]] for r in res["rows"]], "lgo": lgo}
-    frames = optical.encode(payload, optical.KIND_STOCKS, chunk=1400)
+    frames = optical.encode(payload, optical.KIND_STOCKS, chunk=700)  # QR moins denses, défilement
     return {"found": True, "type": kind, "file": res["file"], "generated_at": res["generated_at"],
             "age_minutes": res["age_minutes"], "n": len(res["rows"]),
             "codes": [qr_svg(f).decode("utf-8") for f in frames]}
@@ -970,7 +970,7 @@ def qr_svg(text):
     except ImportError:
         return None
     buf = io.BytesIO()
-    segno.make(text, error="m").save(buf, kind="svg", scale=8, border=2)
+    segno.make(text, error="m").save(buf, kind="svg", scale=8, border=4, omitsize=True)  # viewBox : redimensionnable sans être coupé
     return buf.getvalue()
 
 
