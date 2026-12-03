@@ -232,7 +232,23 @@ class _OpticalReceiveScreenState extends State<OpticalReceiveScreen> {
           continue;
         }
         _done = true;
-        final snap = await _toSnapshot(Map<String, dynamic>.from(msg as Map));
+        final m = Map<String, dynamic>.from(msg as Map);
+        if (m['k'] == 'REFS') {
+          if (!widget.accept.contains('REFS')) {
+            _done = false;
+            setState(() => _hint = 'Ce code met à jour les références : utilisez Réglages › « Mettre à jour les références (PC) ».');
+            return;
+          }
+          String full(String c) => c.length == 8 ? '34009$c' : c;
+          final refs = [
+            for (final r in (m['refs'] as List))
+              Ref(cip: full(r[0].toString()), name: r[1] as String, unitsPerBox: (r[2] as num).toInt(), active: (r[3] as num).toInt() == 1)
+          ];
+          final n = await LocalDb.instance.applyPcRefs(refs);
+          if (mounted) Navigator.pop(context, n);
+          return;
+        }
+        final snap = await _toSnapshot(m);
         if (!mounted) return;
         if (!widget.accept.contains(snap.type)) {
           _done = false;
@@ -252,6 +268,7 @@ class _OpticalReceiveScreenState extends State<OpticalReceiveScreen> {
         'RECEPTIONNES' => '« Stupéfiants réceptionnés »',
         'INVENTAIRE' => '« Inventaire »',
         'LISTE' => 'une liste de contrôle',
+        'REFS' => 'mise à jour des références',
         _ => t,
       };
 
@@ -320,9 +337,10 @@ class _OpticalReceiveScreenState extends State<OpticalReceiveScreen> {
             decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
             child: Text(
               _hint ??
+                  (widget.accept.contains('REFS') ? 'Sur le PC : onglet « Échange optique » › lien « Mettre à jour les références du téléphone ». Visez l\'écran (les codes défilent seuls).' :
                   'Sur le PC : onglet « Échange optique » › ${widget.accept.where((t) => t != 'LISTE').map(_typeLabel).join(' ou ')}'
                       '${widget.accept.contains('LISTE') ? ', ou bouton « Envoyer cette liste au téléphone »' : ''}. '
-                      'Visez le QR code affiché à l\'écran (plusieurs codes : ils défilent seuls).',
+                      'Visez le QR code affiché à l\'écran (plusieurs codes : ils défilent seuls).'),
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
             ),

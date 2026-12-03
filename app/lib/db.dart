@@ -401,6 +401,19 @@ class LocalDb {
     });
   }
 
+  /// Références reçues du PC (QR « mise à jour des références ») : ajoutées ou corrigées.
+  Future<int> applyPcRefs(List<Ref> refs) async {
+    final d = await db;
+    await d.transaction((t) async {
+      for (final r in refs) {
+        final n = await t.update('refs', {'name': r.name, 'units_per_box': r.unitsPerBox, 'active': r.active ? 1 : 0, 'dirty': 0},
+            where: 'cip = ?', whereArgs: [r.cip]);
+        if (n == 0) await t.insert('refs', {...r.toMap(), 'dirty': 0});
+      }
+    });
+    return refs.length;
+  }
+
   /// Dates de mise à jour LGO reçues du PC (QR des stocks).
   Future<void> setLgoDates(Map<String, String> dates) async {
     final d = await db;

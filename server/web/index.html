@@ -85,6 +85,9 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <div id="optStockInfo" class="hint"></div>
 <div id="optQr" style="display:flex;justify-content:center"></div>
 <div id="optQrIdx" style="text-align:center;font-weight:800"></div>
+<div style="margin-top:auto;padding-top:14px;border-top:1px solid var(--line);text-align:right">
+<a href="#" id="optRefs" style="font-size:12px;color:var(--muted)">Mettre à jour les références du téléphone (rarement nécessaire)</a>
+</div>
 </div>
 <div class="side card" style="flex:1 1 420px">
 <div style="display:flex;align-items:center;gap:10px"><span id="icoOpt2"></span><b style="font-size:17px">2 · Recevoir les inventaires du téléphone (douchette)</b></div>
@@ -525,6 +528,12 @@ $("optIn").addEventListener("input", () => { clearTimeout(optTimerIn); optTimerI
 $("optIn").addEventListener("blur", () => { $("optFocus").textContent = "⚠ Cliquez dans le champ avant de scanner (sinon les chiffres partent ailleurs)."; });
 $("optIn").addEventListener("focus", () => { $("optFocus").textContent = ""; });
 
+$("optRefs").onclick = async (e) => {
+  e.preventDefault();
+  if (!confirm("À utiliser seulement après une modification des références sur le PC (ajout, unités par boîte…).\nAfficher les codes de mise à jour des références ?")) return;
+  const d = await api("/api/optical/refs");
+  optShowCodes(d.codes, `<b>Mise à jour des références : ${d.n} référence(s)</b> · ${d.codes.length} code(s)<br>Sur le téléphone : Réglages › « Mettre à jour les références (PC) ».`);
+};
 async function loadOptic(){ $("icoOpt1").innerHTML = icon("optic", true); $("icoOpt2").innerHTML = icon("optic", true); $("optIn").focus(); }
 
 async function loadCfg(){

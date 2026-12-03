@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import lgo_pdf
 import optical
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
 # « reseau » : les smartphones se synchronisent par le Wi-Fi.
 # « optique » : aucun accès réseau ; échanges par codes affichés à l'écran (QR -> caméra, DataMatrix -> douchette).
@@ -921,6 +921,15 @@ def optical_stocks(c, kind):
             "codes": [qr_svg(f).decode("utf-8") for f in frames]}
 
 
+def optical_refs(c):
+    """Toutes les références du PC (à n'utiliser qu'après une modification sur le PC)."""
+    refs = all_refs(c, True)
+    payload = {"v": 1, "k": "REFS", "n": now_iso(),
+               "refs": [[_short_cip(r["cip"]), r["name"], r["units_per_box"], r["active"]] for r in refs]}
+    frames = optical.encode(payload, optical.KIND_STOCKS, chunk=700)
+    return {"n": len(refs), "codes": [qr_svg(f).decode("utf-8") for f in frames]}
+
+
 def optical_list(c, list_kind, cips):
     """Liste de contrôle (faibles rotations / écarts) pour le téléphone, avec les stocks du PDF
     « Inventaire » s'il a moins de 30 min (sinon la liste seule : stocks à saisir sur le téléphone)."""
@@ -1082,6 +1091,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"token": api_token(), "url": server_url(), "autostart": autostart_status()})
             if u.path == "/api/journal":
                 return self._send(200, read_journal())
+            if u.path == "/api/optical/refs":
+                with db() as c:
+                    return self._send(200, optical_refs(c))
             if u.path == "/api/optical/stocks":
                 kind = (qs.get("type") or [lgo_pdf.RECEPTIONNES])[0]
                 if kind not in PDF_MAX_MINUTES:

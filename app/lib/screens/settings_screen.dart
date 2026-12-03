@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../config.dart';
 import '../sync.dart';
+import 'optical_screens.dart';
 import '../ui.dart';
 import 'scan_screen.dart';
 
@@ -60,6 +61,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Text('Aucune connexion réseau. Les stocks du LGO sont lus sur l\'écran du PC (QR codes) '
               'et les inventaires sont transmis au PC par la douchette (DataMatrix).',
               style: TextStyle(color: C.muted)),
+          const SizedBox(height: 18),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.sync, size: 18, color: C.muted),
+              label: const Text('Mettre à jour les références (PC)', style: TextStyle(color: C.muted, fontSize: 13)),
+              onPressed: () async {
+                final n = await Navigator.push<Object>(
+                    context, MaterialPageRoute(builder: (_) => const OpticalReceiveScreen(accept: {'REFS'})));
+                if (n is int && context.mounted) toast(context, '$n référence(s) mises à jour');
+              },
+            ),
+          ),
+          const Text('À n\'utiliser qu\'après une modification des références sur le PC.',
+              style: TextStyle(color: C.muted, fontSize: 12)),
         ] else ...[
         const Text('Serveur (PC de l\'officine)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
@@ -88,7 +104,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
         const SizedBox(height: 28),
         Text('Identifiant du téléphone : ${Prefs.device}', style: const TextStyle(color: C.muted, fontSize: 12)),
-        Text('Version 1.6.0${kOptique ? ' · optique' : ''}', style: TextStyle(color: C.muted, fontSize: 12)),
+        Text('Version 1.6.1${kOptique ? ' · optique' : ''}', style: TextStyle(color: C.muted, fontSize: 12)),
         const SizedBox(height: 16),
         const BrandMark(size: 15),
       ]),
