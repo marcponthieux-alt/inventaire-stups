@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:barcode_widget/barcode_widget.dart';
+import 'package:barcode_widget/barcode_widget.dart' as bw;
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -149,8 +149,8 @@ class _OpticalSendScreenState extends State<OpticalSendScreen> {
                           child: Container(
                             color: Colors.white,
                             padding: const EdgeInsets.all(24),
-                            child: BarcodeWidget(
-                              barcode: Barcode.dataMatrix(),
+                            child: bw.BarcodeWidget(
+                              barcode: bw.Barcode.dataMatrix(),
                               data: _frames[i],
                               width: 300,
                               height: 300,
