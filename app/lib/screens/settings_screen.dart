@@ -104,7 +104,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
         const SizedBox(height: 28),
         Text('Identifiant du téléphone : ${Prefs.device}', style: const TextStyle(color: C.muted, fontSize: 12)),
-        Text('Version 1.7.0${kOptique ? ' · optique' : ''}', style: TextStyle(color: C.muted, fontSize: 12)),
+        Text('Version 1.7.1${kOptique ? ' · optique' : ''}', style: TextStyle(color: C.muted, fontSize: 12)),
         const SizedBox(height: 16),
         const BrandMark(size: 15),
       ]),

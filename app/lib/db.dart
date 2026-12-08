@@ -83,6 +83,15 @@ class LocalDb {
     await d.update('photos', {'synced': 1}, where: 'id = ?', whereArgs: [id]);
   }
 
+  /// Tous les bons de livraison archivés (du plus récent au plus ancien), éventuellement d'un seul jour.
+  Future<List<Map<String, dynamic>>> allPhotos({String? day}) async {
+    final d = await db;
+    return d.query('photos',
+        where: day == null ? null : 'taken_at LIKE ?',
+        whereArgs: day == null ? null : ['$day%'],
+        orderBy: 'taken_at DESC');
+  }
+
   Future<List<String>> photoPathsForSession(String sessionId) async {
     final d = await db;
     final r = await d.query('photos', where: 'session_id = ?', whereArgs: [sessionId], orderBy: 'taken_at');

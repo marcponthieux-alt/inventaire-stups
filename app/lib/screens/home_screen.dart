@@ -8,6 +8,7 @@ import '../models.dart';
 import '../sync.dart';
 import '../ui.dart';
 import 'control_screen.dart';
+import 'delivery_notes_screen.dart';
 import 'history_screen.dart';
 import 'optical_screens.dart';
 import 'session_screen.dart';
@@ -299,10 +300,12 @@ class _HomeScreenState extends State<HomeScreen> {
               badge: _ecarts),
           _module(Icons.search, C.naBg, C.na, 'Historique des contrôles', 'Recherche par dénomination',
               () => _go(const HistoryScreen())),
+          _module(Icons.receipt_long, C.naBg, C.na, 'Bons de livraison', 'Consulter les photos, par date',
+              () => _go(const DeliveryNotesScreen())),
           OutlinedButton.icon(
             onPressed: () async {
               if (!await _ensureCollaborator() || !mounted) return;
-              if (await takeDeliveryPhoto(context)) _sync();
+              if (await takeDeliveryPhotos(context) > 0) _sync();
             },
             icon: const Icon(Icons.receipt_long),
             label: const Text('Archiver un bon de livraison (sans inventaire)'),

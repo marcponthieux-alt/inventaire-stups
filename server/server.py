@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import lgo_pdf
 import optical
 
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
 # « reseau » : les smartphones se synchronisent par le Wi-Fi.
 # « optique » : aucun accès réseau ; échanges par codes affichés à l'écran (QR -> caméra, DataMatrix -> douchette).
@@ -426,22 +426,21 @@ def build_topo(stype, collaborator, counts):
     when = counts[-1]["counted_at"] if counts else ""
     lines = ["%s %s" % (TYPE_TAGS.get(stype, "#INVENTAIRE"), fmt_dt(when)),
              "Par : %s · %d réf." % (collaborator, len(counts))]
-    parts = ["%d #CONFORME" % n["CONFORME"], "%d #ECART" % n["ECART"]]
+    parts = ["%d ✅ #CONFORME" % n["CONFORME"], "%d ❌ #ECART" % n["ECART"]]
     if n["SANSTHEO"]:
-        parts.append("%d #SANSTHEO" % n["SANSTHEO"])
-    lines += ["BILAN : " + " · ".join(parts), ""]
+        parts.append("%d ⚪ #SANSTHEO" % n["SANSTHEO"])
+    lines += ["BILAN :", " · ".join(parts), ""]
     order = {"ECART": 0, "SANSTHEO": 1, "CONFORME": 2}
     for c in sorted(counts, key=lambda x: order.get(x["result"], 3)):
         upb = c["units_per_box"] or 1
         dec = "%d bt + %d u" % (c["total"] // upb, c["total"] % upb)
-        hl = " (hors liste)" if c["off_list"] else ""
         if c["result"] == "CONFORME":
-            lines.append("✅ #CONFORME %s%s : %d u (%s)" % (c["name"], hl, c["total"], dec))
+            lines.append("✅ #CONFORME %s : %d u (%s)" % (c["name"], c["total"], dec))
         elif c["result"] == "ECART":
             d = c["total"] - c["theo"]
-            lines.append("❌ #ECART %s%s : %d u / théo %d (%s%d)" % (c["name"], hl, c["total"], c["theo"], "+" if d > 0 else "", d))
+            lines.append("❌ #ECART %s : %d u / théo %d (%s%d)" % (c["name"], c["total"], c["theo"], "+" if d > 0 else "", d))
         else:
-            lines.append("⚪ #SANSTHEO %s%s : %d u (%s)" % (c["name"], hl, c["total"], dec))
+            lines.append("⚪ #SANSTHEO %s : %d u (%s)" % (c["name"], c["total"], dec))
         if c["comment"]:
             lines.append("     « %s »" % c["comment"])
     return "\n".join(lines)

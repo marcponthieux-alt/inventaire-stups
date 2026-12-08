@@ -424,26 +424,26 @@ class _SummaryScreenState extends State<SummaryScreen> {
     final when = _counts.isEmpty ? nowIso() : _counts.last.countedAt;
     b.writeln('${SessionType.hashtag(widget.type)} ${fmtDateTime(when)}');
     b.writeln('Par : ${Prefs.collaborator} · ${_counts.length} réf.');
-    final parts = <String>['${_n(Result.conforme)} #CONFORME', '${_n(Result.ecart)} #ECART'];
-    if (_n(Result.sansTheo) > 0) parts.add('${_n(Result.sansTheo)} #SANSTHEO');
-    b.writeln('BILAN : ${parts.join(' · ')}');
+    final parts = <String>['${_n(Result.conforme)} ✅ #CONFORME', '${_n(Result.ecart)} ❌ #ECART'];
+    if (_n(Result.sansTheo) > 0) parts.add('${_n(Result.sansTheo)} ⚪ #SANSTHEO');
+    b.writeln('BILAN :');
+    b.writeln(parts.join(' · '));
     b.writeln();
     final sorted = [..._counts]..sort((a, c) {
         const order = {Result.ecart: 0, Result.sansTheo: 1, Result.conforme: 2};
         return (order[a.result] ?? 3).compareTo(order[c.result] ?? 3);
       });
     for (final c in sorted) {
-      final hl = c.offList ? ' (hors liste)' : '';
       switch (c.result) {
         case Result.conforme:
-          b.writeln('✅ #CONFORME ${c.name}$hl : ${c.total} u (${decomp(c.total, c.unitsPerBox)})');
+          b.writeln('✅ #CONFORME ${c.name} : ${c.total} u (${decomp(c.total, c.unitsPerBox)})');
         case Result.ecart:
           {
             final d = c.diff!;
-            b.writeln('❌ #ECART ${c.name}$hl : ${c.total} u / théo ${c.theo} (${d > 0 ? '+' : ''}$d)');
+            b.writeln('❌ #ECART ${c.name} : ${c.total} u / théo ${c.theo} (${d > 0 ? '+' : ''}$d)');
           }
         default:
-          b.writeln('⚪ #SANSTHEO ${c.name}$hl : ${c.total} u (${decomp(c.total, c.unitsPerBox)})');
+          b.writeln('⚪ #SANSTHEO ${c.name} : ${c.total} u (${decomp(c.total, c.unitsPerBox)})');
       }
       if (c.comment.isNotEmpty) b.writeln('     « ${c.comment} »');
     }
