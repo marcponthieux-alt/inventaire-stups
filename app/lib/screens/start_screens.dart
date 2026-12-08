@@ -37,6 +37,36 @@ Future<bool> takeDeliveryPhoto(BuildContext context, {String? sessionId}) async 
   return true;
 }
 
+/// Un ou plusieurs bons de livraison (1 à 2 par commande en général) : après chaque photo,
+/// le téléphone propose d'en prendre une autre. Retourne le nombre de photos prises.
+Future<int> takeDeliveryPhotos(BuildContext context, {String? sessionId}) async {
+  var n = 0;
+  while (context.mounted) {
+    if (!await takeDeliveryPhoto(context, sessionId: sessionId)) break;
+    n++;
+    if (!context.mounted) break;
+    final more = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.check_circle, size: 40, color: C.ok),
+        title: Text(n == 1 ? 'Bon n°1 enregistré' : 'Bon n°$n enregistré'),
+        content: const Text('Y a-t-il un autre bon de livraison pour cette commande ?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Non, terminé')),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(120, 44)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Photographier un autre bon'),
+          ),
+        ],
+      ),
+    );
+    if (more != true) break;
+  }
+  return n;
+}
+
 String encodeSnapshot(StockSnapshot? s) => s == null
     ? ''
     : jsonEncode({
@@ -65,19 +95,19 @@ Future<void> launchSession(
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.receipt_long, size: 40, color: C.pri),
         title: const Text('Bon de livraison'),
-        content: const Text('Photographiez le bon de livraison du grossiste qui accompagne la caisse de stupéfiants. '
-            'Il sera archivé avec cet inventaire.'),
+        content: const Text('Photographiez le ou les bons de livraison du grossiste (en général 1 à 2 par commande). '
+            'Ils seront archivés avec cet inventaire et joints au message WhatsApp de fin d\'inventaire.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Plus tard')),
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(120, 44)),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Prendre la photo'),
+            child: const Text('Prendre les photos'),
           ),
         ],
       ),
     );
-    if (take == true && context.mounted) await takeDeliveryPhoto(context, sessionId: id);
+    if (take == true && context.mounted) await takeDeliveryPhotos(context, sessionId: id);
   }
   if (!context.mounted) return;
   final route = MaterialPageRoute(

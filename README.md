@@ -68,3 +68,9 @@ Deuxième version, installable à côté de la version réseau : `InventaireStup
 - **PC → téléphone** : onglet « Échange optique », bouton « Stupéfiants réceptionnés » ou « Inventaire » ; le PC affiche le(s) QR code(s) des stocks (PDF du LGO de moins de 30 min), le téléphone les lit avec sa caméra.
 - **Téléphone → PC** : en fin d'inventaire, « Transférer au PC » ; le téléphone affiche un ou plusieurs DataMatrix (défilement automatique), lus à la douchette dans le champ de l'onglet « Échange optique ». Ordre libre, doublons ignorés, code erroné refusé (clé de contrôle).
 - Les codes ne contiennent que des chiffres (fiable avec une douchette en mode clavier). Les photos de bons de livraison restent sur le téléphone.
+
+## v1.7
+
+- **PDF « Liste des produits pour l'inventaire »** (LGPI) : lu comme le PDF « Inventaire » (stocks seuls, sans liste). Le stock total en unités est la dernière colonne ; tout le dépôt y figure, les produits à 0 hors liste sont ignorés. Validé sur le PDF du 08/12/2026 : 148 produits, 5 631 unités (= sous-total imprimé). Validité de 30 min à partir de l'heure imprimée dans le PDF.
+- **Plusieurs photos de bons de livraison** par réception (1 à 2 par commande en général) : après chaque photo, le téléphone propose d'en prendre une autre.
+- **WhatsApp** : en fin d'inventaire, les photos des bons sont jointes au message (texte + photos via la liste de partage ; si le texte dépasse ~950 caractères, texte puis photos en deux envois).

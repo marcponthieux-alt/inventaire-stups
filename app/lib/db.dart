@@ -83,6 +83,12 @@ class LocalDb {
     await d.update('photos', {'synced': 1}, where: 'id = ?', whereArgs: [id]);
   }
 
+  Future<List<String>> photoPathsForSession(String sessionId) async {
+    final d = await db;
+    final r = await d.query('photos', where: 'session_id = ?', whereArgs: [sessionId], orderBy: 'taken_at');
+    return [for (final x in r) x['path'] as String];
+  }
+
   Future<int> photoCount(String sessionId) async {
     final d = await db;
     final r = await d.rawQuery('SELECT COUNT(*) AS n FROM photos WHERE session_id = ?', [sessionId]);

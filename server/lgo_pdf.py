@@ -1,7 +1,8 @@
 """Lecture des PDF enregistrés depuis le LGO (LGPI) :
 
 - « Stupéfiants réceptionnés » : liste des produits reçus + colonne Stock (unités) ;
-- « Inventaire … valorisé par PAMP net » : tous les produits du dépôt + Qté boîte / Qté unité.
+- « Inventaire … valorisé par PAMP net » : tous les produits du dépôt + Qté boîte / Qté unité ;
+- « Liste des produits pour l'inventaire » : tous les produits du dépôt + Nb unité/boîte + Stock total (en unités).
 
 Le CIP13 (clé de contrôle valide) sert d'ancrage sur chaque ligne.
 """
@@ -15,7 +16,7 @@ INVENTAIRE = "INVENTAIRE"
 _CIP = re.compile(r"(?<!\d)(3400\d{9})(?!\d)")
 _INT = re.compile(r"^\d{1,6}$")
 _DEC = re.compile(r"^\d+,\d+$")
-_STAMP = re.compile(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\s*(?:à|a)?\s*(\d{1,2})\s*h\s*(\d{2})", re.I)
+_STAMP = re.compile(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\s*(?:à|a)?\s*(\d{1,2})\s*(?:h|:)\s*(\d{2})", re.I)
 
 
 def valid_cip(c):
@@ -76,6 +77,18 @@ def parse_line(line, kind, units_per_box=None):
         received = ints_before[1] if len(ints_before) >= 2 else None
         name = " ".join(t for t in before if not _INT.match(t) and not re.match(r"^\d{2}/\d{2}/\d{4}$", t))
         return cip, stock, {"received": received, "name": name}
+    # « Liste des produits pour l'inventaire » : pas de prix. Après la zone (STUPS, parfois collée au nom) :
+    # Nb unité/boîte, puis Stock total en unités (dernier entier de la ligne).
+    if not any(_DEC.match(t) for t in after):
+        mz = re.search(r"STUPS?\b(.*)$", line[m.end():])
+        if not mz:
+            return cip, None, {}
+        ints = [int(t) for t in mz.group(1).split() if _INT.match(t)]
+        if not ints:
+            return cip, None, {}
+        name = line[m.end():m.end() + mz.start()].strip()
+        name = re.sub(r"\s{2,}", " ", name)
+        return cip, ints[-1], {"name": name, "upb": ints[0] if len(ints) > 1 else None}
     # INVENTAIRE : les entiers juste avant le premier prix (nombre décimal) = Qté boîte / Qté unité
     idx = next((i for i, t in enumerate(after) if _DEC.match(t)), None)
     if idx is None:
@@ -104,17 +117,30 @@ def parse_text(text, units_per_box=None):
     kind = detect_type(text)
     stamp = detect_stamp(text)
     rows, seen = [], set()
+    orphans, lone = [], []  # « Liste des produits » : parfois le CIP d'une ligne est imprimé à part (saut de page)
     for line in text.splitlines():
         res = parse_line(line, kind or INVENTAIRE, (units_per_box or {}).get(_first_cip(line)))
         if not res:
+            if kind == INVENTAIRE and not _first_cip(line) and re.search(r"STUPS?\b", line):
+                mz = re.search(r"STUPS?\b(.*)$", line)
+                ints = [int(t) for t in mz.group(1).split() if _INT.match(t)]
+                if ints:
+                    orphans.append({"stock": ints[-1], "name": re.sub(r"\s{2,}", " ", line[:mz.start()]).strip(),
+                                    "upb": ints[0] if len(ints) > 1 else None})
             continue
         cip, stock, extra = res
         if stock is None:
+            if line.strip() == cip:
+                lone.append(cip)
             continue
         if cip in seen:
             continue  # même produit sur plusieurs lignes (plusieurs livraisons) : même stock total, gardé une fois
         seen.add(cip)
         rows.append(dict(cip=cip, stock=stock, **extra))
+    lone = [c for c in lone if c not in seen]
+    if orphans and len(orphans) == len(lone):
+        for cip, o in zip(lone, orphans):
+            rows.append(dict(cip=cip, **o))
     return {"type": kind, "stamp": stamp.strftime("%Y-%m-%dT%H:%M:%S") if stamp else None, "rows": rows}
 
 

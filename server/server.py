@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import lgo_pdf
 import optical
 
-VERSION = "1.6.1"
+VERSION = "1.7.0"
 BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
 # « reseau » : les smartphones se synchronisent par le Wi-Fi.
 # « optique » : aucun accès réseau ; échanges par codes affichés à l'écran (QR -> caméra, DataMatrix -> douchette).
@@ -714,6 +714,9 @@ def find_stocks(c, kind):
         return {"found": False, "reason": "Le PDF « %s » le plus récent date de %d min (maximum %d min). Regénérez-le depuis le LGO."
                 % (PDF_LABEL[kind], newest["age_minutes"], PDF_MAX_MINUTES[kind]), "age_minutes": newest["age_minutes"]}
     _, rows = pdf_rows(c, newest["file"])
+    if kind == lgo_pdf.INVENTAIRE:  # « Liste des produits » : tout le dépôt, y compris des produits à 0 hors liste
+        known = {r["cip"] for r in all_refs(c, True)}
+        rows = [r for r in rows if r["cip"] in known or r["stock"]]
     return {"found": True, "type": kind, "file": newest["file"], "generated_at": newest["generated_at"],
             "age_minutes": newest["age_minutes"], "rows": rows}
 

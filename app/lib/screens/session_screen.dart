@@ -274,7 +274,7 @@ class _SessionScreenState extends State<SessionScreen> {
                       border: Colors.transparent,
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       onTap: () async {
-                        await takeDeliveryPhoto(context, sessionId: widget.sessionId);
+                        await takeDeliveryPhotos(context, sessionId: widget.sessionId);
                         await _reload();
                       },
                       child: Row(children: [
@@ -282,7 +282,10 @@ class _SessionScreenState extends State<SessionScreen> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            _photos > 0 ? 'Bon de livraison photographié ($_photos)' : 'Photographier le bon de livraison',
+                            _photos == 0
+                                ? 'Photographier le bon de livraison'
+                                : (_photos == 1 ? '1 bon de livraison photographié' : '$_photos photos de bons de livraison') +
+                                    ' · toucher pour en ajouter',
                             style: TextStyle(fontWeight: FontWeight.w700, color: _photos > 0 ? C.ok : C.warn),
                           ),
                         ),
@@ -383,6 +386,7 @@ class SummaryScreen extends StatefulWidget {
 
 class _SummaryScreenState extends State<SummaryScreen> {
   List<CountRecord> _counts = [];
+  List<String> _photoPaths = [];
   SyncResult? _sync;
   bool _syncing = false;
 
@@ -394,8 +398,12 @@ class _SummaryScreenState extends State<SummaryScreen> {
 
   Future<void> _init() async {
     final v = await LocalDb.instance.countsForSession(widget.sessionId);
+    final ph = await LocalDb.instance.photoPathsForSession(widget.sessionId);
     if (!mounted) return;
-    setState(() => _counts = v);
+    setState(() {
+      _counts = v;
+      _photoPaths = ph;
+    });
     await LocalDb.instance.saveTopo(widget.sessionId, _text());
     if (!kOptique) await _doSync();
   }
@@ -444,6 +452,20 @@ class _SummaryScreenState extends State<SummaryScreen> {
       b.writeln('⚠️ #NONINVENTORIE : ${widget.missing.join(', ')}');
     }
     return b.toString().trim();
+  }
+
+  List<XFile> get _photoFiles => [for (final p in _photoPaths) XFile(p, mimeType: 'image/jpeg')];
+
+  /// WhatsApp tronque la légende d'une image au-delà d'environ 1 000 caractères.
+  bool get _longText => _text().length > 950;
+
+  /// Texte + photos du ou des bons de livraison, dans un seul message (choisir WhatsApp dans la liste).
+  Future<void> _whatsappWithPhotos() async {
+    await Share.shareXFiles(_photoFiles, text: _text());
+  }
+
+  Future<void> _photosOnly() async {
+    await Share.shareXFiles(_photoFiles);
   }
 
   Future<void> _whatsapp() async {
@@ -537,7 +559,31 @@ class _SummaryScreenState extends State<SummaryScreen> {
           const SizedBox(height: 6),
           CardBox(child: SelectableText(text, style: const TextStyle(fontSize: 13, height: 1.45))),
           const SizedBox(height: 16),
-          FilledButton.icon(onPressed: _whatsapp, icon: const Icon(Icons.send), label: const Text('Envoyer sur WhatsApp')),
+          if (_photoPaths.isNotEmpty && !_longText) ...[
+            FilledButton.icon(
+              onPressed: _whatsappWithPhotos,
+              icon: const Icon(Icons.send),
+              label: Text(_photoPaths.length == 1
+                  ? 'Envoyer sur WhatsApp (texte + 1 photo)'
+                  : 'Envoyer sur WhatsApp (texte + ${_photoPaths.length} photos)'),
+            ),
+            const SizedBox(height: 4),
+            const Text('Dans la liste qui s\'ouvre, choisissez WhatsApp puis la discussion.',
+                style: TextStyle(fontSize: 12, color: C.muted)),
+          ] else ...[
+            FilledButton.icon(onPressed: _whatsapp, icon: const Icon(Icons.send), label: const Text('Envoyer sur WhatsApp')),
+            if (_photoPaths.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _photosOnly,
+                icon: const Icon(Icons.photo_library),
+                label: Text(_photoPaths.length == 1 ? 'Joindre la photo du bon' : 'Joindre les ${_photoPaths.length} photos des bons'),
+              ),
+              const SizedBox(height: 4),
+              const Text('Texte long : envoyez d\'abord le texte, puis les photos dans la même discussion.',
+                  style: TextStyle(fontSize: 12, color: C.muted)),
+            ],
+          ],
           const SizedBox(height: 8),
           Row(children: [
             Expanded(
