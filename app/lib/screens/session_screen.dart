@@ -15,6 +15,8 @@ import 'count_screen.dart';
 import 'optical_screens.dart';
 import 'pickers.dart';
 import 'start_screens.dart';
+import 'lgpi_screen.dart';
+import '../lgpi.dart';
 
 /// Durée maximale d'une séance d'inventaire.
 const sessionMaxMinutes = 60;
@@ -516,7 +518,17 @@ class _SummaryScreenState extends State<SummaryScreen> {
             tile(_n(Result.sansTheo), 'SANS THÉO', Result.sansTheo),
           ]),
           const SizedBox(height: 12),
-          if (kOptique)
+          if (lgpiChunks(_counts).isNotEmpty) ...[
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LgpiCodesScreen(counts: _counts))),
+              icon: const Icon(Icons.qr_code_2),
+              label: Text('Codes pour LGPI (${_n(Result.conforme)} conformes)'),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (kOptique) ...[
+            if (Prefs.pcTransfer)
             CardBox(
               color: C.priBg,
               border: C.pri,
@@ -532,8 +544,8 @@ class _SummaryScreenState extends State<SummaryScreen> {
                   label: const Text('Transférer au PC (douchette)'),
                 ),
               ]),
-            )
-          else
+            ),
+          ] else
           CardBox(
             padding: const EdgeInsets.all(12),
             child: Row(children: [

@@ -62,13 +62,13 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div class="status" id="status">Serveur actif</div><div class="brand" id="brand"></div></div>
 </div>
 <div class="wrap"><nav id="nav">
-<button data-t="optic" class="hide" id="tabOptic">Échange optique</button>
+<button data-t="optic" class="hide" id="tabOptic">Stocks LGO → téléphone</button>
 <button data-t="lgo">Export LGO <span class="badge hide" id="nbLgo" style="background:var(--pri)"></span></button>
 <button data-t="hist" class="on">Historique</button>
 <button data-t="topos">Topos d'inventaire</button>
 <button data-t="ecarts">Écarts en cours <span class="badge hide" id="nbEcarts"></span></button>
 <button data-t="rot">Faibles rotations</button>
-<button data-t="pdf">PDF du LGO</button>
+<button data-t="pdf">Inventaire PDF LGO</button>
 <button data-t="bons">Bons de livraison</button>
 <button data-t="refs">Références</button>
 <button data-t="cfg">Réglages</button>
@@ -80,7 +80,7 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <div class="grid">
 <div class="main card side">
 <div style="display:flex;align-items:center;gap:10px"><span id="icoOpt1"></span><b style="font-size:17px">1 · Envoyer les stocks au téléphone</b></div>
-<div class="hint">Enregistrez d'abord le PDF depuis le LGO dans le dossier du PC (onglet PDF du LGO, valable 30 min). Sur le téléphone : « Lire les stocks affichés sur le PC », puis visez l'écran. Les dates de mise à jour LGO sont envoyées en même temps.</div>
+<div class="hint">Enregistrez d'abord le PDF depuis le LGO dans le dossier du PC (onglet « Inventaire PDF LGO », valable 30 min). Sur le téléphone : « Lire les stocks affichés sur le PC », puis visez l'écran. Les dates de mise à jour LGO sont envoyées en même temps.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b p" onclick="optStocks('RECEPTIONNES')">Stupéfiants réceptionnés</button><button class="b p" onclick="optStocks('INVENTAIRE')">Inventaire</button></div>
 <div id="optStockInfo" class="hint"></div>
 <div id="optQr" style="display:flex;justify-content:center"></div>
@@ -176,7 +176,7 @@ details.card{padding:12px 14px;margin-bottom:8px}details summary{cursor:pointer;
 <div class="grid">
 <div class="main">
 <div class="card" id="dropZone" style="padding:26px;text-align:center;border:2px dashed #98A2B3;cursor:pointer">
-<b>Déposez ici les PDF du LGO</b><div class="hint">« Stupéfiants réceptionnés » ou « Inventaire valorisé » — ou cliquez pour choisir</div>
+<b>Déposez ici les PDF du LGO</b><div class="hint">« Stupéfiants réceptionnés », « Liste des produits pour l'inventaire » ou « Inventaire valorisé » — ou cliquez pour choisir</div>
 <input type="file" id="pdfFile" accept=".pdf,application/pdf" multiple class="hide">
 </div>
 <h3 style="margin:22px 0 8px;font-size:16px">PDF des 7 derniers jours</h3>
@@ -574,6 +574,26 @@ async function heartbeat(){
     document.querySelectorAll(".propHint").forEach(x => x.textContent = "Le PC affiche un QR code à lire avec le téléphone, avec les stocks du dernier PDF « Inventaire » s'il a moins de 30 min.");
     $("tabOptic").classList.remove("hide");
     document.querySelectorAll(".netOnly").forEach(x => x.classList.add("hide"));
+    // Version optique : seule la transmission des stocks LGO vers le téléphone reste visible.
+    // Les autres fonctions sont masquées (pas supprimées) derrière « Autres fonctions ».
+    const nav = $("nav"), advTabs = ["lgo","hist","topos","ecarts","rot","bons","cfg"].map(t => nav.querySelector(`button[data-t=${t}]`));
+    advTabs.forEach(b => b.classList.add("hide"));
+    nav.insertBefore(nav.querySelector("button[data-t=pdf]"), advTabs[0]);
+    nav.insertBefore(nav.querySelector("button[data-t=refs]"), advTabs[0]);
+    const recv = $("icoOpt2").closest(".side"); recv.classList.add("hide");
+    const more = document.createElement("button");
+    more.type = "button"; more.id = "advBtn"; more.textContent = "Autres fonctions";
+    more.style.cssText = "margin-left:auto;font-size:12px;font-weight:500;opacity:.65";
+    more.onclick = (e) => {
+      e.stopPropagation();
+      const show = more.dataset.on !== "1";
+      more.dataset.on = show ? "1" : "0";
+      advTabs.forEach(b => b.classList.toggle("hide", !show));
+      recv.classList.toggle("hide", !show);
+      more.textContent = show ? "Masquer les autres fonctions" : "Autres fonctions";
+      if (!show && advTabs.some(b => b.classList.contains("on"))) $("tabOptic").click();
+    };
+    nav.appendChild(more);
     $("tabOptic").click();
   }
 })();

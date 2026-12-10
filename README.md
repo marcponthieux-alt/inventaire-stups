@@ -74,3 +74,10 @@ Deuxième version, installable à côté de la version réseau : `InventaireStup
 - **PDF « Liste des produits pour l'inventaire »** (LGPI) : lu comme le PDF « Inventaire » (stocks seuls, sans liste). Le stock total en unités est la dernière colonne ; tout le dépôt y figure, les produits à 0 hors liste sont ignorés. Validé sur le PDF du 08/12/2026 : 148 produits, 5 631 unités (= sous-total imprimé). Validité de 30 min à partir de l'heure imprimée dans le PDF.
 - **Plusieurs photos de bons de livraison** par réception (1 à 2 par commande en général) : après chaque photo, le téléphone propose d'en prendre une autre.
 - **WhatsApp** : en fin d'inventaire, les photos des bons sont jointes au message (texte + photos via la liste de partage ; si le texte dépasse ~950 caractères, texte puis photos en deux envois).
+
+## v1.8
+
+- **Codes pour LGPI (téléphone)** : en fin d'inventaire, le téléphone affiche des DataMatrix à scanner avec la douchette dans la saisie libre de l'inventaire LGPI. Format : `CIP ⏎ quantité en unités ⏎⏎⏎` pour chaque référence, **10 références par code**. Seules les références **conformes** sont codées ; écarts et « sans théorique » sont listés en bas de l'écran, à saisir à la main.
+- **Réglage douchette Honeywell 3320g** (obligatoire) : pause de 0,3 s après le caractère Entrée (`DLYCRX60.` puis `DLY_XX0D.`) — il faut que le réglage soit bien enregistré (vérifié sur site).
+- **Version optique, PC** : seule la transmission des stocks LGO → téléphone reste visible (« Stocks LGO → téléphone », « Inventaire PDF LGO », « Références »). Le reste est masqué derrière « Autres fonctions » (non supprimé).
+- **Version optique, téléphone** : la transmission des inventaires vers le PC est désactivée par défaut (Réglages › « Transmettre aussi les inventaires au PC »).

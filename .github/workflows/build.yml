@@ -47,6 +47,29 @@ jobs:
         run: |
           flutter test test/codec_test.dart
           python3 -c "import sys,json; sys.path.insert(0,'../server'); import optical as O; d=json.load(open('build/dart_frames.json')); A=O.Assembler(); r=[A.add(f, O.KIND_INVENTAIRES) for f in d['frames']][-1]; assert r['complete'] and r['data']==d['obj'], r; print('Trames Dart lues par Python : OK')"
+      - name: Codes LGPI (DataMatrix Dart relus par un décodeur)
+        continue-on-error: true
+        run: |
+          pip install zxing-cpp pillow
+          python3 - <<'EOF'
+          import json, re, zxingcpp
+          from PIL import Image, ImageDraw
+          codes = json.load(open('build/lgpi_codes.json'))
+          for k, c in enumerate(codes):
+              svg = c['svg']
+              vb = [float(v) for v in re.search(r'viewBox="([^"]+)"', svg).group(1).replace(',', ' ').split()] if 'viewBox' in svg else [0, 0, 300, 300]
+              W, H = vb[2], vb[3]
+              s = 4
+              img = Image.new('L', (int(W * s) + 80, int(H * s) + 80), 255)
+              d = ImageDraw.Draw(img)
+              for m in re.finditer(r'M\s*([\d.]+)[ ,]+([\d.]+)\s*h\s*([\d.]+)\s*v\s*([\d.]+)', svg):
+                  x, y, w, h = map(float, m.groups())
+                  d.rectangle([40 + x * s, 40 + y * s, 40 + (x + w) * s - 1, 40 + (y + h) * s - 1], fill=0)
+              r = zxingcpp.read_barcodes(img)
+              print(k, 'lu' if r else 'ILLISIBLE', (r[0].text == c['text']) if r else '')
+              assert r and r[0].text == c['text'], 'DataMatrix LGPI différent du texte attendu'
+          print('Codes LGPI Dart relus : OK')
+          EOF
       - name: Application réseau
         run: |
           flutter build apk --release

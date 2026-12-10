@@ -37,6 +37,9 @@ class Prefs {
   static Future<void> setRotationDays(int v) => _p.setInt('rotDays', v);
   static bool get rotationLgo => _p.getBool('rotLgo') ?? false;
   static Future<void> setRotationLgo(bool v) => _p.setBool('rotLgo', v);
+  /// Transmission des inventaires du téléphone vers le PC (douchette) : désactivée par défaut.
+  static bool get pcTransfer => _p.getBool('pcTransfer') ?? false;
+  static Future<void> setPcTransfer(bool v) => _p.setBool('pcTransfer', v);
   static String get lastSync => _p.getString('lastSync') ?? '';
   static Future<void> setLastSync(String v) => _p.setString('lastSync', v);
 

@@ -180,7 +180,8 @@ class _HomeScreenState extends State<HomeScreen> {
       body: RefreshIndicator(
         onRefresh: _sync,
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
-          if (kOptique)
+          if (kOptique) ...[
+            if (Prefs.pcTransfer)
             CardBox(
               color: _opticalPending > 0 ? C.warnBg : C.okBg,
               border: Colors.transparent,
@@ -203,8 +204,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 if (_opticalPending > 0) const Icon(Icons.chevron_right, color: C.warn),
               ]),
-            )
-          else
+            ),
+          ] else
           CardBox(
             color: _syncOk ? C.okBg : C.naBg,
             border: Colors.transparent,

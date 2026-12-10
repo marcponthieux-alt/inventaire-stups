@@ -58,9 +58,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (kOptique) ...[
           const Text('Version optique', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
-          const Text('Aucune connexion réseau. Les stocks du LGO sont lus sur l\'écran du PC (QR codes) '
-              'et les inventaires sont transmis au PC par la douchette (DataMatrix).',
+          const Text('Aucune connexion réseau. Les stocks du LGO sont lus sur l\'écran du PC (QR codes). '
+              'En fin d\'inventaire, le téléphone affiche les codes à scanner dans LGPI.',
               style: TextStyle(color: C.muted)),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Transmettre aussi les inventaires au PC', style: TextStyle(fontSize: 14)),
+            subtitle: const Text('Historique, export LGO et écarts sur le PC. Désactivé par défaut.', style: TextStyle(fontSize: 12)),
+            value: Prefs.pcTransfer,
+            onChanged: (v) async {
+              await Prefs.setPcTransfer(v);
+              setState(() {});
+            },
+          ),
           const SizedBox(height: 18),
           Align(
             alignment: Alignment.centerLeft,
@@ -104,7 +114,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
         const SizedBox(height: 28),
         Text('Identifiant du téléphone : ${Prefs.device}', style: const TextStyle(color: C.muted, fontSize: 12)),
-        Text('Version 1.7.1${kOptique ? ' · optique' : ''}', style: TextStyle(color: C.muted, fontSize: 12)),
+        Text('Version 1.8.0${kOptique ? ' · optique' : ''}', style: TextStyle(color: C.muted, fontSize: 12)),
         const SizedBox(height: 16),
         const BrandMark(size: 15),
       ]),
