@@ -25,7 +25,7 @@ class _LgpiCodesScreenState extends State<LgpiCodesScreen> {
     final n = _chunks.length;
     return Scaffold(
       appBar: AppBar(title: const Text('Codes pour LGPI')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 16, 16, 140 + MediaQuery.of(context).padding.bottom), children: [
         if (n == 0)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 40),
