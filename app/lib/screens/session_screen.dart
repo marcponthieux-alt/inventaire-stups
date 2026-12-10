@@ -426,29 +426,32 @@ class _SummaryScreenState extends State<SummaryScreen> {
     final when = _counts.isEmpty ? nowIso() : _counts.last.countedAt;
     b.writeln('${SessionType.hashtag(widget.type)} ${fmtDateTime(when)}');
     b.writeln('Par : ${Prefs.collaborator} · ${_counts.length} réf.');
-    final parts = <String>['${_n(Result.conforme)} ✅ #CONFORME', '${_n(Result.ecart)} ❌ #ECART'];
-    if (_n(Result.sansTheo) > 0) parts.add('${_n(Result.sansTheo)} ⚪ #SANSTHEO');
     b.writeln('BILAN :');
-    b.writeln(parts.join(' · '));
-    b.writeln();
-    final sorted = [..._counts]..sort((a, c) {
-        const order = {Result.ecart: 0, Result.sansTheo: 1, Result.conforme: 2};
-        return (order[a.result] ?? 3).compareTo(order[c.result] ?? 3);
-      });
-    for (final c in sorted) {
+    b.writeln('${_n(Result.ecart)} ❌ #ECART');
+    b.writeln('${_n(Result.conforme)} ✅ #CONFORME');
+    if (_n(Result.sansTheo) > 0) b.writeln('${_n(Result.sansTheo)} ⚪ #SANSTHEO');
+    final attention = <String>[], conformes = <String>[];
+    for (final c in _counts) {
+      final String line;
+      final List<String> grp;
       switch (c.result) {
         case Result.conforme:
-          b.writeln('✅ #CONFORME ${c.name} : ${c.total} u (${decomp(c.total, c.unitsPerBox)})');
+          grp = conformes;
+          line = '✅ ${c.name} : ${c.total} u (${decomp(c.total, c.unitsPerBox)})';
         case Result.ecart:
-          {
-            final d = c.diff!;
-            b.writeln('❌ #ECART ${c.name} : ${c.total} u / théo ${c.theo} (${d > 0 ? '+' : ''}$d)');
-          }
+          grp = attention;
+          final d = c.diff!;
+          line = '❌ #ECART ${c.name} : ${c.total} u / théo ${c.theo} (${d > 0 ? '+' : ''}$d)';
         default:
-          b.writeln('⚪ #SANSTHEO ${c.name} : ${c.total} u (${decomp(c.total, c.unitsPerBox)})');
+          grp = attention;
+          line = '⚪ #SANSTHEO ${c.name} : ${c.total} u (${decomp(c.total, c.unitsPerBox)})';
       }
-      if (c.comment.isNotEmpty) b.writeln('     « ${c.comment} »');
+      grp.add(line);
+      if (c.comment.isNotEmpty) grp.add('     « ${c.comment} »');
     }
+    // écarts d'abord ; 2 lignes vides avant les conformes
+    b.writeln();
+    b.write([attention, conformes].where((g) => g.isNotEmpty).map((g) => g.join('\n')).join('\n\n\n'));
     if (widget.missing.isNotEmpty) {
       b.writeln();
       b.writeln('⚠️ #NONINVENTORIE : ${widget.missing.join(', ')}');

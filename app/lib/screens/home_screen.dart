@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../db.dart';
 import '../models.dart';
+import '../stocks_store.dart';
+import 'collaborator_dialog.dart';
 import '../sync.dart';
 import '../ui.dart';
 import 'control_screen.dart';
@@ -30,12 +33,94 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _syncOk = false;
   Map<String, dynamic>? _open;
   List<Proposal> _proposals = [];
+  Timer? _tick;
+  bool _stocksLoading = false;
+  String? _stocksError;
 
   @override
   void initState() {
     super.initState();
     _refresh();
     _sync();
+    // l'ancienneté des stocks chargés s'affiche en direct
+    _tick = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  /// Charge les stocks théoriques (PDF du LGO) : valables 30 min pour plusieurs inventaires à la suite.
+  Future<void> _loadStocks() async {
+    setState(() {
+      _stocksLoading = true;
+      _stocksError = null;
+    });
+    StockSnapshot? snap;
+    String? err;
+    if (kOptique) {
+      snap = await Navigator.push<StockSnapshot>(
+          context, MaterialPageRoute(builder: (_) => const OpticalReceiveScreen(accept: {'RECEPTIONNES', 'INVENTAIRE'})));
+    } else {
+      final r = await StocksService.fetch('INVENTAIRE');
+      snap = r.$1;
+      err = r.$2;
+    }
+    if (!mounted) return;
+    setState(() {
+      _stocksLoading = false;
+      if (snap == null) {
+        _stocksError = err;
+      } else if (snap.hasStocks && snap.ageMinutes > StocksStore.maxMinutes) {
+        _stocksError = 'Le PDF lu sur le PC date de ${snap.ageMinutes} min (maximum 30 min) : regénérez-le depuis le LGO.';
+      } else {
+        StocksStore.put(snap);
+      }
+    });
+  }
+
+  Widget _stocksCard() {
+    final cur = StocksStore.current;
+    final valid = StocksStore.valid;
+    final expired = StocksStore.expired;
+    final String text;
+    if (valid) {
+      text = 'Stocks théoriques chargés · PDF de il y a ${cur!.ageMinutes} min · ${cur.rows.length} produits\n'
+          'Utilisables encore ${StocksStore.remaining} min, pour plusieurs inventaires';
+    } else if (expired) {
+      text = 'Stocks périmés (PDF de ${cur!.ageMinutes} min, maximum 30 min). Rechargez-les avant l\'inventaire.';
+    } else {
+      text = 'Aucun stock chargé. Chargez les stocks théoriques pour comparer chaque inventaire.';
+    }
+    return CardBox(
+      color: valid ? C.okBg : (expired ? C.koBg : C.priBg),
+      border: Colors.transparent,
+      padding: const EdgeInsets.all(12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(valid ? Icons.check_circle : (expired ? Icons.timer_off : Icons.inventory_2_outlined),
+              color: valid ? C.ok : (expired ? C.ko : C.pri)),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+        ]),
+        if (_stocksError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(_stocksError!, style: const TextStyle(fontSize: 12, color: C.ko, fontWeight: FontWeight.w600)),
+          ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+          onPressed: _stocksLoading ? null : _loadStocks,
+          icon: const Icon(Icons.qr_code_scanner),
+          label: Text(valid ? 'Recharger les stocks théoriques' : 'Charger les stocks théoriques avant inventaire'),
+        ),
+      ]),
+    );
   }
 
   Future<void> _refresh() async {
@@ -75,57 +160,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<bool> _ensureCollaborator() async {
     if (Prefs.collaborator.isNotEmpty) return true;
-    await _chooseCollaborator();
-    return Prefs.collaborator.isNotEmpty;
-  }
-
-  Future<void> _chooseCollaborator() async {
-    final known = await LocalDb.instance.collaborators();
-    if (!mounted) return;
-    final first = TextEditingController();
-    final last = TextEditingController();
-    final chosen = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Collaborateur du jour'),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (final n in known)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(n == Prefs.collaborator ? Icons.radio_button_checked : Icons.radio_button_off, color: C.pri),
-                title: Text(n, style: const TextStyle(fontWeight: FontWeight.w600)),
-                onTap: () => Navigator.pop(ctx, n),
-              ),
-            if (known.isNotEmpty) const Divider(),
-            const Text('Nouveau collaborateur', style: TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            TextField(controller: first, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Prénom')),
-            const SizedBox(height: 8),
-            TextField(controller: last, decoration: const InputDecoration(labelText: 'Nom', helperText: 'Seules les 2 premières lettres sont gardées')),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(100, 44)),
-            onPressed: () {
-              final n = formatCollaborator(first.text, last.text);
-              if (n.isNotEmpty) Navigator.pop(ctx, n);
-            },
-            child: const Text('Ajouter'),
-          ),
-        ],
-      ),
-    );
-    if (chosen == null) return;
-    await LocalDb.instance.addCollaborator(chosen);
-    await Prefs.setCollaborator(chosen);
-    setState(() {});
+    return askCollaborator(context);
   }
 
   Future<void> _go(Widget screen) async {
-    if (!await _ensureCollaborator() || !mounted) return;
     await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
     _refresh();
   }
@@ -153,7 +191,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final collab = Prefs.collaborator;
     return Scaffold(
       appBar: AppBar(
         title: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -228,21 +265,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ]),
           ),
           const SizedBox(height: 12),
-          CardBox(
-            child: Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Collaborateur du jour', style: TextStyle(fontSize: 12, color: C.muted)),
-                  Text(collab.isEmpty ? 'À choisir' : collab, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                ]),
-              ),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(minimumSize: const Size(100, 44)),
-                onPressed: _chooseCollaborator,
-                child: const Text('Changer'),
-              ),
-            ]),
-          ),
+          _stocksCard(),
           if (_open != null) ...[
             const SizedBox(height: 12),
             CardBox(

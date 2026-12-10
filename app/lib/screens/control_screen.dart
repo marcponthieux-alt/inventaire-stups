@@ -33,7 +33,7 @@ class _ControlScreenState extends State<ControlScreen> with StocksFetcher {
   void initState() {
     super.initState();
     _load();
-    if (!kOptique) fetchStocks('INVENTAIRE');
+    if (!initFromStore() && !kOptique) fetchStocks('INVENTAIRE');
     if (widget.proposal == null && !kOptique) {
       SyncService.run().then((r) {
         if (!mounted) return;

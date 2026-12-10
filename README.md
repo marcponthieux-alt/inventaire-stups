@@ -81,3 +81,9 @@ Deuxième version, installable à côté de la version réseau : `InventaireStup
 - **Réglage douchette Honeywell 3320g** (obligatoire) : pause de 0,3 s après le caractère Entrée (`DLYCRX60.` puis `DLY_XX0D.`) — il faut que le réglage soit bien enregistré (vérifié sur site).
 - **Version optique, PC** : seule la transmission des stocks LGO → téléphone reste visible (« Stocks LGO → téléphone », « Inventaire PDF LGO », « Références »). Le reste est masqué derrière « Autres fonctions » (non supprimé).
 - **Version optique, téléphone** : la transmission des inventaires vers le PC est désactivée par défaut (Réglages › « Transmettre aussi les inventaires au PC »).
+
+## v1.9
+
+- **Accueil du téléphone** : le choix de « collaborateur du jour » est remplacé par le bouton « Charger les stocks théoriques avant inventaire » (QR du PC). Les stocks chargés servent à **plusieurs inventaires à la suite** tant que le PDF a **30 min au plus** (ancienneté affichée en direct).
+- **Opérateur** : identifié à **chaque nouvel inventaire**.
+- **Message WhatsApp** : bilan sur 2 lignes (écarts, conformes), écarts d'abord, 2 lignes vides, puis les conformes avec seulement ✅.

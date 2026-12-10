@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import lgo_pdf
 import optical
 
-VERSION = "1.8.1"
+VERSION = "1.9.0"
 BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
 # « reseau » : les smartphones se synchronisent par le Wi-Fi.
 # « optique » : aucun accès réseau ; échanges par codes affichés à l'écran (QR -> caméra, DataMatrix -> douchette).
@@ -426,24 +426,26 @@ def build_topo(stype, collaborator, counts):
     when = counts[-1]["counted_at"] if counts else ""
     lines = ["%s %s" % (TYPE_TAGS.get(stype, "#INVENTAIRE"), fmt_dt(when)),
              "Par : %s · %d réf." % (collaborator, len(counts))]
-    parts = ["%d ✅ #CONFORME" % n["CONFORME"], "%d ❌ #ECART" % n["ECART"]]
+    lines += ["BILAN :", "%d ❌ #ECART" % n["ECART"], "%d ✅ #CONFORME" % n["CONFORME"]]
     if n["SANSTHEO"]:
-        parts.append("%d ⚪ #SANSTHEO" % n["SANSTHEO"])
-    lines += ["BILAN :", " · ".join(parts), ""]
-    order = {"ECART": 0, "SANSTHEO": 1, "CONFORME": 2}
-    for c in sorted(counts, key=lambda x: order.get(x["result"], 3)):
+        lines.append("%d ⚪ #SANSTHEO" % n["SANSTHEO"])
+    attention, conformes = [], []
+    for c in counts:
         upb = c["units_per_box"] or 1
         dec = "%d bt + %d u" % (c["total"] // upb, c["total"] % upb)
         if c["result"] == "CONFORME":
-            lines.append("✅ #CONFORME %s : %d u (%s)" % (c["name"], c["total"], dec))
+            grp, txt = conformes, "✅ %s : %d u (%s)" % (c["name"], c["total"], dec)
         elif c["result"] == "ECART":
             d = c["total"] - c["theo"]
-            lines.append("❌ #ECART %s : %d u / théo %d (%s%d)" % (c["name"], c["total"], c["theo"], "+" if d > 0 else "", d))
+            grp, txt = attention, "❌ #ECART %s : %d u / théo %d (%s%d)" % (c["name"], c["total"], c["theo"], "+" if d > 0 else "", d)
         else:
-            lines.append("⚪ #SANSTHEO %s : %d u (%s)" % (c["name"], c["total"], dec))
+            grp, txt = attention, "⚪ #SANSTHEO %s : %d u (%s)" % (c["name"], c["total"], dec)
+        grp.append(txt)
         if c["comment"]:
-            lines.append("     « %s »" % c["comment"])
-    return "\n".join(lines)
+            grp.append("     « %s »" % c["comment"])
+    # écarts d'abord ; 2 lignes vides avant les conformes
+    body = "\n\n\n".join("\n".join(g) for g in (attention, conformes) if g)
+    return "\n".join(lines) + "\n\n" + body
 
 
 def list_sessions(c, qs):

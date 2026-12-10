@@ -11,6 +11,8 @@ import 'package:uuid/uuid.dart';
 import '../config.dart';
 import '../db.dart';
 import '../models.dart';
+import '../stocks_store.dart';
+import 'collaborator_dialog.dart';
 import '../sync.dart';
 import '../ui.dart';
 import 'optical_screens.dart';
@@ -83,6 +85,8 @@ Future<void> launchSession(
   String? proposalId,
   bool replace = true,
 }) async {
+  // l'opérateur est identifié à chaque nouvel inventaire
+  if (!await askCollaborator(context) || !context.mounted) return;
   final id = const Uuid().v4();
   final startedAt = nowIso();
   await LocalDb.instance.saveSession(id, type, Prefs.collaborator, items,
@@ -212,6 +216,13 @@ mixin StocksFetcher<T extends StatefulWidget> on State<T> {
   /// Appelé quand de nouveaux stocks (ou une liste du PC) sont chargés.
   void onSnapshot(StockSnapshot s) {}
 
+  /// Reprend les stocks chargés depuis l'accueil (valables 30 min, plusieurs inventaires à la suite).
+  /// Retourne vrai si des stocks valides ont été repris.
+  bool initFromStore() {
+    if (snapshot == null && StocksStore.valid) snapshot = StocksStore.current;
+    return snapshot != null;
+  }
+
   Future<void> fetchStocks(String type, {Set<String>? accept}) async {
     if (kOptique) {
       // version optique : lecture des QR codes affichés par le PC
@@ -226,7 +237,10 @@ mixin StocksFetcher<T extends StatefulWidget> on State<T> {
           stocksError = null;
         }
       });
-      if (snapshot == snap) onSnapshot(snap);
+      if (snapshot == snap) {
+        StocksStore.put(snap);
+        onSnapshot(snap);
+      }
       return;
     }
     setState(() {
@@ -240,7 +254,10 @@ mixin StocksFetcher<T extends StatefulWidget> on State<T> {
       if (snap != null) snapshot = snap;
       stocksError = snap == null ? err : null;
     });
-    if (snap != null) onSnapshot(snap);
+    if (snap != null) {
+      StocksStore.put(snap);
+      onSnapshot(snap);
+    }
   }
 
   Future<void> photoStocks() async {
@@ -266,7 +283,7 @@ class _ReceptionStartScreenState extends State<ReceptionStartScreen> with Stocks
   @override
   void initState() {
     super.initState();
-    if (!kOptique) fetchStocks('RECEPTIONNES');
+    if (!initFromStore() && !kOptique) fetchStocks('RECEPTIONNES');
   }
 
   Future<void> _start() async {
@@ -376,7 +393,7 @@ class _LibreStartScreenState extends State<LibreStartScreen> with StocksFetcher 
   @override
   void initState() {
     super.initState();
-    if (!kOptique) fetchStocks('INVENTAIRE');
+    if (!initFromStore() && !kOptique) fetchStocks('INVENTAIRE');
   }
 
   @override
