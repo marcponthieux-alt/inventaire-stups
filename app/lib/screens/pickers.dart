@@ -168,12 +168,22 @@ Future<(bool, int?)> askTheo(BuildContext context, String name) async {
     builder: (ctx) => AlertDialog(
       title: Text(name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Saisir le stock THÉORIQUE',
+            style: TextStyle(color: Colors.red, fontWeight: FontWeight.w900, fontSize: 18)),
+        const Text('(celui affiché par le logiciel, pas le stock compté)',
+            style: TextStyle(color: Colors.red, fontWeight: FontWeight.w700, fontSize: 13)),
+        const SizedBox(height: 8),
         TextField(
           controller: c,
           autofocus: true,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          decoration: const InputDecoration(labelText: 'Stock théorique (facultatif)', suffixText: 'unités'),
+          style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w800, fontSize: 22),
+          decoration: const InputDecoration(
+            labelText: 'Stock THÉORIQUE (facultatif)',
+            labelStyle: TextStyle(color: Colors.red, fontWeight: FontWeight.w800),
+            suffixText: 'unités',
+          ),
         ),
         const SizedBox(height: 8),
         const Text('Laissé vide : inventaire enregistré sans comparaison.', style: TextStyle(fontSize: 13, color: C.muted)),

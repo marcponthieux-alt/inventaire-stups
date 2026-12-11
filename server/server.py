@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import lgo_pdf
 import optical
 
-VERSION = "1.9.2"
+VERSION = "1.10.0"
 BRAND = ["Alice", "Inventaire", "Stup"]  # nom de la gamme, un mot par couleur
 # « reseau » : les smartphones se synchronisent par le Wi-Fi.
 # « optique » : aucun accès réseau ; échanges par codes affichés à l'écran (QR -> caméra, DataMatrix -> douchette).

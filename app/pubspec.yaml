@@ -1,7 +1,7 @@
 name: inventaire_stups
 description: Inventaire des stupéfiants - fonctionne hors ligne, synchronisation avec le PC de la pharmacie.
 publish_to: 'none'
-version: 1.9.0+19
+version: 1.10.0+20
 
 environment:
   sdk: '>=3.5.0 <4.0.0'

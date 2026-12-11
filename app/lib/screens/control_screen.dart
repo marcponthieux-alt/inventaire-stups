@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
 import '../db.dart';
 import '../models.dart';
 import '../sync.dart';
 import '../ui.dart';
+import 'collaborator_dialog.dart';
 import 'pickers.dart';
 import 'start_screens.dart';
 import 'theo_screen.dart';
@@ -131,6 +134,85 @@ class _ControlScreenState extends State<ControlScreen> with StocksFetcher {
   }
 
 
+  /// Déclare des écarts « corrigés dans LGPI » : sélection, confirmation, puis proposition WhatsApp.
+  Future<void> _fixEcarts() async {
+    final ecarts = _entries.where((e) => e.ecart != null).toList();
+    if (ecarts.isEmpty) return toast(context, 'Aucun écart en cours');
+    final picked = <String>{};
+    final sel = await showDialog<List<ControlEntry>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: const Text('Écarts corrigés dans LGPI'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView(shrinkWrap: true, children: [
+              const Text('Cochez les écarts que vous avez corrigés dans LGPI.', style: TextStyle(color: C.muted, fontSize: 13)),
+              for (final e in ecarts)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: picked.contains(e.ref.cip),
+                  title: Text(e.ref.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                  subtitle: Text('Écart du ${fmtDate(e.ecart!.countedAt)} · ${(e.ecart!.diff ?? 0) > 0 ? '+' : ''}${e.ecart!.diff ?? 0}'),
+                  onChanged: (v) => set(() => v == true ? picked.add(e.ref.cip) : picked.remove(e.ref.cip)),
+                ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+            FilledButton(
+              onPressed: picked.isEmpty ? null : () => Navigator.pop(ctx, [for (final e in ecarts) if (picked.contains(e.ref.cip)) e]),
+              child: Text('Continuer (${picked.length})'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (sel == null || sel.isEmpty || !mounted) return;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirmer'),
+        content: Text('Confirmez-vous que ${sel.length} écart(s) ont été corrigés dans LGPI ?\nIls disparaîtront de la liste.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Non')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Oui, corrigés')),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    if (!await askCollaborator(context, title: 'Qui a corrigé ces écarts ?') || !mounted) return;
+    final who = Prefs.collaborator;
+    await LocalDb.instance.markEcartsFixed([for (final e in sel) e.ref.cip], who);
+    _selected.removeAll(sel.map((e) => e.ref.cip));
+    await _load();
+    if (!mounted) return;
+    final lines = [
+      '✅ ${sel.length} écart(s) corrigé(s) dans LGPI #ECART_CORRIGE',
+      '${fmtDate(nowIso())} · $who',
+      '',
+      for (final e in sel) '✅ ${e.ref.name} (écart du ${fmtDate(e.ecart!.countedAt)})',
+    ];
+    final text = lines.join('\n');
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Écarts corrigés'),
+        content: SingleChildScrollView(child: Text('Envoyer le message sur WhatsApp ?\n\n$text', style: const TextStyle(fontSize: 13))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Plus tard')),
+          FilledButton.icon(onPressed: () => Navigator.pop(ctx, true), icon: const Icon(Icons.send), label: const Text('WhatsApp')),
+        ],
+      ),
+    );
+    if (send != true) return;
+    try {
+      if (await launchUrl(Uri.parse('whatsapp://send?text=${Uri.encodeComponent(text)}'), mode: LaunchMode.externalApplication)) return;
+    } catch (_) {}
+    await Share.share(text);
+  }
+
   @override
   Widget build(BuildContext context) {
     final title = widget.proposal != null
@@ -219,6 +301,14 @@ class _ControlScreenState extends State<ControlScreen> with StocksFetcher {
               for (final e in _entries) _row(e),
               const SizedBox(height: 6),
               OutlinedButton.icon(onPressed: _addRef, icon: const Icon(Icons.add), label: const Text('Ajouter une référence')),
+              if (!_isRot && widget.proposal == null) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _fixEcarts,
+                  icon: const Icon(Icons.task_alt),
+                  label: const Text('Écarts corrigés dans LGPI'),
+                ),
+              ],
             ]),
           ),
           Padding(

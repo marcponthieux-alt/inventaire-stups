@@ -1,6 +1,7 @@
 import 'package:barcode_widget/barcode_widget.dart' as bw;
 import 'package:flutter/material.dart';
 
+import '../db.dart';
 import '../lgpi.dart';
 import '../models.dart';
 import '../ui.dart';
@@ -16,6 +17,15 @@ class LgpiCodesScreen extends StatefulWidget {
 class _LgpiCodesScreenState extends State<LgpiCodesScreen> {
   late final List<List<CountRecord>> _chunks = lgpiChunks(widget.counts);
   int _i = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Les codes sont générés : la date de dernier inventaire (LGO) des conformes est mise à jour, et d'eux seuls.
+    final now = nowIso();
+    final dates = {for (final c in _chunks.expand((x) => x)) c.cip: now};
+    if (dates.isNotEmpty) LocalDb.instance.setLgoDates(dates);
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -18,7 +18,7 @@ class LocalDb {
 
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), 'inventaire.db');
-    return openDatabase(path, version: 5, onUpgrade: (d, oldV, newV) async {
+    return openDatabase(path, version: 6, onUpgrade: (d, oldV, newV) async {
       if (oldV < 2) {
         await d.execute('ALTER TABLE sessions ADD COLUMN topo TEXT');
         await d.execute('ALTER TABLE sessions ADD COLUMN finished_at TEXT');
@@ -35,6 +35,7 @@ class LocalDb {
         // lot, péremption et n° de série : ne sont plus conservés
         await d.execute("UPDATE counts SET lot = '', exp = '', serial = ''");
       }
+      if (oldV < 6) await d.execute(_fixesTable);
     }, onCreate: (d, v) async {
       await d.execute('''CREATE TABLE refs(cip TEXT PRIMARY KEY, name TEXT, form TEXT,
           units_per_box INTEGER, active INTEGER, dirty INTEGER DEFAULT 0, lgo_date TEXT)''');
@@ -48,6 +49,7 @@ class LocalDb {
           collaborator TEXT, items TEXT, finished INTEGER DEFAULT 0, proposal_id TEXT,
           topo TEXT, finished_at TEXT, synced INTEGER DEFAULT 0, stocks TEXT)''');
       await d.execute(_photosTable);
+      await d.execute(_fixesTable);
       await d.execute('''CREATE TABLE proposals(id TEXT PRIMARY KEY, kind TEXT, cips TEXT,
           created_at TEXT, used INTEGER DEFAULT 0, reported INTEGER DEFAULT 0)''');
       for (final r in _seed) {
@@ -55,6 +57,8 @@ class LocalDb {
       }
     });
   }
+
+  static const _fixesTable = 'CREATE TABLE ecart_fixes(cip TEXT PRIMARY KEY, fixed_at TEXT, collaborator TEXT)';
 
   static const _photosTable = '''CREATE TABLE photos(id TEXT PRIMARY KEY, session_id TEXT, taken_at TEXT,
       collaborator TEXT, path TEXT, synced INTEGER DEFAULT 0)''';
@@ -280,12 +284,15 @@ class LocalDb {
     final by = await _countsByCip();
     final refs = {for (final r in await this.refs(includeInactive: true)) r.cip: r};
     final out = <ControlEntry>[];
+    final fixes = {for (final f in await (await db).query('ecart_fixes')) f['cip'] as String: (f['fixed_at'] as String?) ?? ''};
     by.forEach((cip, list) {
       CountRecord? open;
       for (final c in list) {
         if (c.result == Result.ecart) open = c;
         if (c.result == Result.conforme) open = null;
       }
+      final fx = fixes[cip];
+      if (open != null && fx != null && fx.compareTo(open.countedAt) >= 0) open = null; // corrigé dans LGPI
       if (open != null) {
         final ref = refs[cip] ?? Ref(cip: cip, name: open.name, unitsPerBox: open.unitsPerBox);
         out.add(ControlEntry(ref: ref, lastDate: open.countedAt, lastWho: open.collaborator, ecart: open));
@@ -293,6 +300,15 @@ class LocalDb {
     });
     out.sort((a, b) => (b.lastDate ?? '').compareTo(a.lastDate ?? ''));
     return out;
+  }
+
+  /// Écarts déclarés corrigés dans LGPI : ils quittent la liste « Écarts en cours ».
+  Future<void> markEcartsFixed(List<String> cips, String who) async {
+    final d = await db;
+    final now = nowIso();
+    for (final c in cips) {
+      await d.insert('ecart_fixes', {'cip': c, 'fixed_at': now, 'collaborator': who}, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
   }
 
   /// Références non inventoriées depuis [days] jours (ou jamais).

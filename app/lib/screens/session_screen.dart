@@ -239,7 +239,10 @@ class _SessionScreenState extends State<SessionScreen> {
             Text('${fmtDate(nowIso())} · ${Prefs.collaborator}', style: const TextStyle(fontSize: 13, color: C.muted)),
           ]),
           actions: [
-            Container(
+            // 15 dernières minutes : le temps restant clignote (une seconde sur deux)
+            Opacity(
+              opacity: _left.inMinutes < 15 && _left.inSeconds.isOdd ? 0.25 : 1,
+              child: Container(
               margin: const EdgeInsets.only(right: 12),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
@@ -255,7 +258,7 @@ class _SessionScreenState extends State<SessionScreen> {
                         fontFeatures: const [FontFeature.tabularFigures()],
                         color: _left.inMinutes < 5 ? C.ko : C.na)),
               ]),
-            ),
+            )),
           ],
         ),
         body: SafeArea(
