@@ -1,9 +1,9 @@
-import 'package:barcode_widget/barcode_widget.dart' as bw;
 import 'package:flutter/material.dart';
 
 import '../codes.dart';
 import '../db.dart';
 import '../models.dart';
+import '../qr_view.dart';
 import '../ui.dart';
 
 class OrderScreen extends StatefulWidget {
@@ -115,13 +115,7 @@ class _OrderScreenState extends State<OrderScreen> {
                           child: Container(
                             color: Colors.white,
                             padding: const EdgeInsets.all(10),
-                            child: bw.BarcodeWidget(
-                              barcode: bw.Barcode.qrCode(errorCorrectLevel: bw.BarcodeQRCorrectionLevel.medium),
-                              data: orderText([for (final l in chunks[i]) (l.cip, l.qty, l.famille)]),
-                              width: 300,
-                              height: 300,
-                              drawText: false,
-                            ),
+                            child: QrWidget(text: orderText([for (final l in chunks[i]) (l.cip, l.qty, l.famille)]), size: 300),
                           ),
                         ),
                         const SizedBox(height: 10),

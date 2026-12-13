@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:barcode_widget/barcode_widget.dart' as bw;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reassort_tiroirs/codes.dart';
 import 'package:reassort_tiroirs/csv_import.dart';
+import 'package:reassort_tiroirs/qr_view.dart';
 
 void main() {
   test('tiroirs 1-2-3 : 63 lignes -> 50 références, 20 ROBOT, 30 PHARMA', () {
@@ -39,7 +39,7 @@ void main() {
     expect(c.map((x) => x.length).toList(), [10, 10, 3]);
     final all = [for (var i = 0; i < 10; i++) ('340000000000$i', i + 1, i.isOdd)];
     final text = orderText(all);
-    final svg = bw.Barcode.qrCode().toSvg(text, width: 300, height: 300);
+    final svg = qrSvg(text);
     Directory('build').createSync(recursive: true);
     File('build/qr_codes.json').writeAsStringSync(jsonEncode([{'text': text, 'svg': svg}]));
   });
