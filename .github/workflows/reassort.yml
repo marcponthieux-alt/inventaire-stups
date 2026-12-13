@@ -63,7 +63,10 @@ jobs:
                   x, y, w, h = map(float, m.groups())
                   d.rectangle([40 + x * s, 40 + y * s, 40 + (x + w) * s - 1, 40 + (y + h) * s - 1], fill=0)
               r = zxingcpp.read_barcodes(img)
-              assert r and r[0].text == c['text'], 'QR illisible ou différent'
+              assert r, 'QR illisible'
+              got = bytes(r[0].bytes)
+              print('octets lus :', got[:40].hex())
+              assert got == c['text'].encode('latin-1'), 'octets différents (le caractère 0x87 doit être transmis en un seul octet)'
           print('QR Dart relus : OK')
           PY
       - name: Compilation Réassort Tiroirs de l'APK
