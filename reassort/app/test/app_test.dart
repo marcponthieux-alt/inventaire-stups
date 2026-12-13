@@ -18,7 +18,11 @@ void main() {
     expect(list.first.famille, false); // null
     expect(list.firstWhere((r) => r.cip == '3400935766052').famille, true);
     expect(list.where((r) => r.famille).length, 12);
-    expect(parseMaxCsv(Uint8List.fromList(utf8.encode(exportMaxCsv({'3400934423079': 8})))), {'3400934423079': 8});
+    final exp = Uint8List.fromList(utf8.encode(exportRefsCsv([const RefExport('3400934423079', 'ADRIGYL', 8, 'ROBOT', true)])));
+    expect(isRefsExport(exp), true);
+    final back = parseRefsExport(exp)['3400934423079']!;
+    expect([back.max, back.depot, back.famille], [8, 'ROBOT', true]);
+    expect(utf8.decode(exp).contains('3400934423079;ADRIGYL;8;ROBOT;oui'), true);
     // doublon PHARMACIE + RESERVE -> PHARMA, une seule ligne
     expect(list.where((r) => r.cip == '3400934312908').length, 1);
     expect(list.firstWhere((r) => r.cip == '3400934312908').depot, 'PHARMA');

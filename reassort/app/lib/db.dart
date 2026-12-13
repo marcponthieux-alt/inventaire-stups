@@ -14,14 +14,15 @@ class Db {
 
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), 'reassort.db');
-    return openDatabase(path, version: 2, onUpgrade: (d, o, n) async {
+    return openDatabase(path, version: 3, onUpgrade: (d, o, n) async {
+      if (o < 3) await d.execute('ALTER TABLE refs ADD COLUMN famille_set INTEGER DEFAULT 0');
       if (o < 2) {
         await d.execute('ALTER TABLE refs ADD COLUMN famille INTEGER DEFAULT 0');
         await d.execute('ALTER TABLE order_lines ADD COLUMN fam INTEGER DEFAULT 0');
       }
     }, onCreate: (d, v) async {
       await d.execute('''CREATE TABLE refs(cip TEXT PRIMARY KEY, name TEXT, depot TEXT, max_qty INTEGER,
-          pos INTEGER, hidden INTEGER DEFAULT 0, qty INTEGER, validated INTEGER DEFAULT 0, famille INTEGER DEFAULT 0)''');
+          pos INTEGER, hidden INTEGER DEFAULT 0, qty INTEGER, validated INTEGER DEFAULT 0, famille INTEGER DEFAULT 0, famille_set INTEGER DEFAULT 0)''');
       await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT)');
       await d.execute('''CREATE TABLE order_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER,
           cip TEXT, name TEXT, depot TEXT, qty INTEGER, pos INTEGER, prepared INTEGER DEFAULT 0, fam INTEGER DEFAULT 0)''');
@@ -53,7 +54,8 @@ class Db {
       for (final r in list) {
         final ex = await t.query('refs', where: 'cip = ?', whereArgs: [r.cip]);
         if (ex.isNotEmpty) {
-          await t.update('refs', {'famille': r.famille ? 1 : 0}, where: 'cip = ?', whereArgs: [r.cip]);
+          // la famille du fichier ne remplace pas un réglage fait à la main
+          await t.update('refs', {'famille': r.famille ? 1 : 0}, where: 'cip = ? AND famille_set = 0', whereArgs: [r.cip]);
           continue;
         }
         await t.insert('refs', {'cip': r.cip, 'name': r.name, 'depot': r.depot, 'pos': pos++, 'hidden': 0, 'validated': 0, 'famille': r.famille ? 1 : 0});
@@ -69,13 +71,60 @@ class Db {
     return {for (final m in rows) m['cip'] as String: m['max_qty'] as int};
   }
 
-  Future<int> applyMax(Map<String, int> maxima) async {
+  Future<List<RefExport>> allRefsForExport() async {
+    final rows = await (await db).query('refs', orderBy: 'pos');
+    return [
+      for (final m in rows)
+        RefExport(m['cip'] as String, m['name'] as String, m['max_qty'] as int?, m['depot'] as String, ((m['famille'] as int?) ?? 0) == 1)
+    ];
+  }
+
+  Future<int> applyRefsImport(Map<String, RefImport> data) async {
     final d = await db;
     var n = 0;
-    for (final e in maxima.entries) {
-      n += await d.update('refs', {'max_qty': e.value, 'qty': null}, where: 'cip = ?', whereArgs: [e.key]);
+    for (final e in data.entries) {
+      final v = <String, Object?>{};
+      if (e.value.max != null) { v['max_qty'] = e.value.max; v['qty'] = null; }
+      if (e.value.depot != null) v['depot'] = e.value.depot;
+      if (e.value.famille != null) { v['famille'] = e.value.famille! ? 1 : 0; v['famille_set'] = 1; }
+      if (v.isEmpty) continue;
+      n += await d.update('refs', v, where: 'cip = ?', whereArgs: [e.key]);
     }
     return n;
+  }
+
+  /// Place la référence à l'index [to] de la liste visible.
+  Future<void> moveTo(String cip, int to) async {
+    final list = await visibleRefs();
+    final i = list.indexWhere((r) => r.cip == cip);
+    if (i < 0) return;
+    final r = list.removeAt(i);
+    list.insert(to.clamp(0, list.length), r);
+    final d = await db;
+    final hidden = await hiddenRefs();
+    await d.transaction((t) async {
+      var pos = 0;
+      for (final x in [...list, ...hidden]) {
+        await t.update('refs', {'pos': pos++}, where: 'cip = ?', whereArgs: [x.cip]);
+      }
+    });
+  }
+
+  /// État des lignes déjà commandées depuis le début du réassort en cours : CIP -> préparée ?
+  Future<Map<String, bool>> orderStatuses() async {
+    final start = await meta('reassort_start') ?? '';
+    final rows = await (await db).rawQuery(
+        'SELECT l.cip AS cip, l.prepared AS prepared FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.created_at >= ? ORDER BY l.id',
+        [start]);
+    final out = <String, bool>{};
+    for (final r in rows) {
+      out[r['cip'] as String] = ((r['prepared'] as int?) ?? 0) == 1;
+    }
+    return out;
+  }
+
+  Future<void> setFamille(String cip, bool v) async {
+    await updateRef(cip, {'famille': v ? 1 : 0, 'famille_set': 1});
   }
 
   Future<int> countRefs() async => Sqflite.firstIntValue(await (await db).rawQuery('SELECT COUNT(*) FROM refs')) ?? 0;
@@ -117,6 +166,7 @@ class Db {
   Future<void> startReassort() async {
     await (await db).update('refs', {'qty': null, 'validated': 0});
     await setMeta('active', '1');
+    await setMeta('reassort_start', DateTime.now().toIso8601String());
   }
 
   /// Crée la commande avec les lignes validées ; les lignes non validées restent dans le réassort en cours.

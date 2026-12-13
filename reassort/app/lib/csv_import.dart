@@ -54,21 +54,48 @@ List<ImportedRef> parseTiroirCsv(Uint8List bytes) {
   return [for (final k in order) ImportedRef(k, names[k]!, robot[k]! ? 'ROBOT' : 'PHARMA', fam[k]!)];
 }
 
-/// Fichier « CIP;Max » (export des maxima) : retourne CIP -> maximum.
-Map<String, int> parseMaxCsv(Uint8List bytes) {
-  final out = <String, int>{};
-  for (final line in decodeCsv(bytes).split(RegExp(r'\r?\n'))) {
-    final c = line.split(';');
-    if (c.length < 2) continue;
-    final cip = c[0].trim();
-    final m = int.tryParse(c[1].trim());
-    if (RegExp(r'^\d{8,14}$').hasMatch(cip) && m != null && m > 0) out[cip] = m;
-  }
-  return out;
+/// Une ligne de l'export des références.
+class RefExport {
+  final String cip, name, depot;
+  final int? max;
+  final bool famille;
+  const RefExport(this.cip, this.name, this.max, this.depot, this.famille);
 }
 
-String exportMaxCsv(Map<String, int> maxima) {
-  final b = StringBuffer('CIP;Max\r\n');
-  maxima.forEach((cip, m) => b.write('$cip;$m\r\n'));
+/// Export : CIP ; désignation ; max ; dépôt (ROBOT ou PHARMA) ; famille générique (oui ou non).
+String exportRefsCsv(List<RefExport> list) {
+  final b = StringBuffer('\uFEFFCIP;Désignation;Max;Dépôt;Famille générique\r\n');
+  for (final r in list) {
+    b.write('${r.cip};${r.name.replaceAll(';', ' ')};${r.max ?? ''};${r.depot};${r.famille ? 'oui' : 'non'}\r\n');
+  }
   return b.toString();
+}
+
+class RefImport {
+  final int? max;
+  final String? depot;
+  final bool? famille;
+  const RefImport(this.max, this.depot, this.famille);
+}
+
+bool isRefsExport(Uint8List bytes) {
+  final t = decodeCsv(bytes).replaceAll('\uFEFF', '');
+  final first = t.split(RegExp(r'\r?\n')).firstWhere((l) => l.trim().isNotEmpty, orElse: () => '').toLowerCase();
+  return first.contains(';max');
+}
+
+/// Relit un export des références : CIP -> (max, dépôt, famille).
+Map<String, RefImport> parseRefsExport(Uint8List bytes) {
+  final out = <String, RefImport>{};
+  for (final line in decodeCsv(bytes).replaceAll('\uFEFF', '').split(RegExp(r'\r?\n'))) {
+    final c = line.split(';');
+    if (c.length < 3) continue;
+    final cip = c[0].trim();
+    if (!RegExp(r'^\d{8,14}$').hasMatch(cip)) continue;
+    final m = int.tryParse(c[2].trim());
+    final dep = c.length > 3 ? c[3].trim().toUpperCase() : '';
+    final fam = c.length > 4 ? c[4].trim().toLowerCase() : '';
+    out[cip] = RefImport(m != null && m > 0 ? m : null, (dep == 'ROBOT' || dep == 'PHARMA') ? dep : null, fam == 'oui' ? true : fam == 'non' ? false : null);
+  }
+  return out;
 }

@@ -56,7 +56,7 @@ class _OrderScreenState extends State<OrderScreen> {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(l.name, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, decoration: l.prepared ? TextDecoration.lineThrough : null)),
-                  Text(l.cip, style: const TextStyle(fontSize: 11, color: C.muted)),
+                  Row(children: [if (l.famille) const GBadge(), Text(l.cip, style: const TextStyle(fontSize: 11, color: C.muted))]),
                 ]),
               ),
               Text('× ${l.qty}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),

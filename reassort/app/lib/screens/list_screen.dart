@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../db.dart';
 import '../models.dart';
 import '../ui.dart';
+import 'move_screen.dart';
 import 'order_screen.dart';
 
 class ListScreen extends StatefulWidget {
@@ -14,6 +15,7 @@ class ListScreen extends StatefulWidget {
 
 class _ListScreenState extends State<ListScreen> {
   List<Ref> _refs = [];
+  Map<String, bool> _ordered = {}; // CIP déjà commandés dans ce réassort -> ligne préparée ?
   bool _loading = true;
 
   @override
@@ -24,7 +26,8 @@ class _ListScreenState extends State<ListScreen> {
 
   Future<void> _load() async {
     final l = await Db.instance.visibleRefs();
-    if (mounted) setState(() { _refs = l; _loading = false; });
+    final o = await Db.instance.orderStatuses();
+    if (mounted) setState(() { _refs = l; _ordered = o; _loading = false; });
   }
 
   /// Première utilisation d'une référence : le maximum doit être renseigné.
@@ -57,11 +60,14 @@ class _ListScreenState extends State<ListScreen> {
   }
 
   Future<void> _settings(Ref r) async {
-    await showModalBottomSheet<void>(
+    final res = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       builder: (_) => _SettingsSheet(ref: r, onChanged: _load),
     );
+    if (res == 'move' && mounted) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => MoveScreen(ref: r)));
+    }
     _load();
   }
 
@@ -107,19 +113,29 @@ class _ListScreenState extends State<ListScreen> {
   Widget _row(Ref r) {
     final v = r.validated;
     final q = r.shownQty;
+    final done = !v && _ordered.containsKey(r.cip); // déjà commandée dans ce réassort : grisé pâle
+    final prepared = done && _ordered[r.cip] == true; // et préparée : grisé pâle + désignation barrée
     return Opacity(
       opacity: v ? 0.62 : 1,
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.fromLTRB(12, 6, 4, 8),
         decoration: BoxDecoration(
-          color: r.robot ? C.robotBg : C.pharmaBg,
+          color: done ? const Color(0xFFE9ECEF) : (r.robot ? C.robotBg : C.pharmaBg),
           borderRadius: BorderRadius.circular(12),
           border: v ? Border.all(color: C.ok, width: 2) : null,
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text(r.name, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800))),
+            Expanded(
+                child: Text(r.name,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      color: done ? const Color(0xFF9AA5B1) : null,
+                      decoration: prepared ? TextDecoration.lineThrough : null,
+                    )),
+              ),
             IconButton(
               visualDensity: VisualDensity.compact,
               tooltip: 'Paramètres',
@@ -128,7 +144,8 @@ class _ListScreenState extends State<ListScreen> {
             ),
           ]),
           Row(children: [
-            Expanded(child: Text('${r.cip} · ${r.robot ? 'ROBOT' : 'PHARMA'}', style: const TextStyle(fontSize: 11, color: C.muted))),
+            if (r.famille) const GBadge(),
+            Expanded(child: Text('${r.cip} · ${r.robot ? 'ROBOT' : 'PHARMA'}${done ? (prepared ? ' · commandée et préparée' : ' · commandée') : ''}', style: const TextStyle(fontSize: 11, color: C.muted))),
             IconButton.filledTonal(onPressed: v ? null : () => _step(r, -1), icon: const Icon(Icons.remove)),
             SizedBox(
               width: 54,
@@ -163,12 +180,14 @@ class _SettingsSheet extends StatefulWidget {
 
 class _SettingsSheetState extends State<_SettingsSheet> {
   late String _depot;
+  late bool _fam;
   late final TextEditingController _max;
 
   @override
   void initState() {
     super.initState();
     _depot = widget.ref.depot;
+    _fam = widget.ref.famille;
     _max = TextEditingController(text: widget.ref.maxQty?.toString() ?? '');
   }
 
@@ -176,6 +195,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     final m = int.tryParse(_max.text.trim());
     final old = widget.ref;
     final vals = <String, Object?>{'depot': _depot};
+    if (_fam != old.famille) { vals['famille'] = _fam ? 1 : 0; vals['famille_set'] = 1; }
     if (m != null && m > 0) {
       vals['max_qty'] = m;
       if (old.qty == null || old.qty == old.maxQty) vals['qty'] = null; // le défaut suit le nouveau max
@@ -183,12 +203,6 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     await Db.instance.updateRef(old.cip, vals);
     widget.onChanged();
     if (mounted) Navigator.pop(context);
-  }
-
-  Future<void> _move({int delta = 0, bool top = false, bool bottom = false}) async {
-    await Db.instance.move(widget.ref.cip, delta: delta, top: top, bottom: bottom);
-    widget.onChanged();
-    if (mounted) toast(context, 'Référence déplacée');
   }
 
   Future<void> _hide() async {
@@ -223,19 +237,20 @@ class _SettingsSheetState extends State<_SettingsSheet> {
             decoration: const InputDecoration(labelText: 'Quantité maximale', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 12),
-          Row(children: [
-            Expanded(child: OutlinedButton.icon(onPressed: () => _move(delta: -1), icon: const Icon(Icons.arrow_upward), label: const Text('Monter'))),
-            const SizedBox(width: 8),
-            Expanded(child: OutlinedButton.icon(onPressed: () => _move(delta: 1), icon: const Icon(Icons.arrow_downward), label: const Text('Descendre'))),
-          ]),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(child: OutlinedButton(onPressed: () => _move(top: true), child: const Text('Tout en haut'))),
-            const SizedBox(width: 8),
-            Expanded(child: OutlinedButton(onPressed: () => _move(bottom: true), child: const Text('Tout en bas'))),
-          ]),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _fam,
+            title: const Text('Famille générique', style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(_fam ? 'Oui : codage avec 2 touches Échap' : 'Non : codage avec 1 touche Échap'),
+            onChanged: (v) => setState(() => _fam = v),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.pop(context, 'move'),
+            icon: const Icon(Icons.swap_vert),
+            label: const Text('Déplacer dans la liste…'),
+          ),
           const SizedBox(height: 14),
-          FilledButton(onPressed: _save, child: const Text('Enregistrer dépôt et maximum')),
+          FilledButton(onPressed: _save, child: const Text('Enregistrer')),
           const SizedBox(height: 8),
           TextButton.icon(
             style: TextButton.styleFrom(foregroundColor: C.warn),
