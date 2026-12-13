@@ -117,7 +117,7 @@ class _OrderScreenState extends State<OrderScreen> {
                             padding: const EdgeInsets.all(10),
                             child: bw.BarcodeWidget(
                               barcode: bw.Barcode.qrCode(errorCorrectLevel: bw.BarcodeQRCorrectionLevel.medium),
-                              data: orderText([for (final l in chunks[i]) (l.cip, l.qty)]),
+                              data: orderText([for (final l in chunks[i]) (l.cip, l.qty, l.famille)]),
                               width: 300,
                               height: 300,
                               drawText: false,

@@ -1,5 +1,9 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'dart:convert';
+import 'dart:typed_data';
 
 import '../csv_import.dart';
 import '../db.dart';
@@ -53,10 +57,26 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _import() async {
     final r = await FilePicker.platform.pickFiles(type: FileType.any, withData: true);
     if (r == null || r.files.isEmpty || r.files.first.bytes == null) return;
-    final list = parseTiroirCsv(r.files.first.bytes!);
+    final bytes = r.files.first.bytes!;
+    final list = parseTiroirCsv(bytes);
+    if (list.isEmpty) {
+      final mx = parseMaxCsv(bytes);
+      if (mx.isNotEmpty) {
+        final n = await Db.instance.applyMax(mx);
+        if (mounted) toast(context, 'Maxima importés pour $n référence(s)');
+        return;
+      }
+    }
     if (list.isEmpty) return toast(context, 'Aucune référence trouvée dans ce fichier');
     final added = await Db.instance.importRefs(list);
     if (mounted) toast(context, '$added nouvelle(s) référence(s) ajoutée(s) à la suite (${list.length - added} déjà connue(s))');
+  }
+
+  Future<void> _exportMax() async {
+    final mx = await Db.instance.allMax();
+    if (mx.isEmpty) return toast(context, 'Aucun maximum renseigné pour le moment');
+    final bytes = Uint8List.fromList(utf8.encode(exportMaxCsv(mx)));
+    await Share.shareXFiles([XFile.fromData(bytes, mimeType: 'text/csv')], fileNameOverrides: ['maxima_tiroirs.csv']);
   }
 
   Future<void> _hidden() async {
@@ -96,9 +116,10 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('Réassort Tiroirs', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           PopupMenuButton<String>(
-            onSelected: (v) => v == 'import' ? _import() : _hidden(),
+            onSelected: (v) => v == 'import' ? _import() : v == 'export' ? _exportMax() : _hidden(),
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'import', child: Text('Importer un fichier tiroir.csv')),
+              PopupMenuItem(value: 'export', child: Text('Exporter les maxima (CIP ; max)')),
               PopupMenuItem(value: 'hidden', child: Text('Références masquées')),
             ],
           ),

@@ -14,12 +14,17 @@ class Db {
 
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), 'reassort.db');
-    return openDatabase(path, version: 1, onCreate: (d, v) async {
+    return openDatabase(path, version: 2, onUpgrade: (d, o, n) async {
+      if (o < 2) {
+        await d.execute('ALTER TABLE refs ADD COLUMN famille INTEGER DEFAULT 0');
+        await d.execute('ALTER TABLE order_lines ADD COLUMN fam INTEGER DEFAULT 0');
+      }
+    }, onCreate: (d, v) async {
       await d.execute('''CREATE TABLE refs(cip TEXT PRIMARY KEY, name TEXT, depot TEXT, max_qty INTEGER,
-          pos INTEGER, hidden INTEGER DEFAULT 0, qty INTEGER, validated INTEGER DEFAULT 0)''');
+          pos INTEGER, hidden INTEGER DEFAULT 0, qty INTEGER, validated INTEGER DEFAULT 0, famille INTEGER DEFAULT 0)''');
       await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT)');
       await d.execute('''CREATE TABLE order_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER,
-          cip TEXT, name TEXT, depot TEXT, qty INTEGER, pos INTEGER, prepared INTEGER DEFAULT 0)''');
+          cip TEXT, name TEXT, depot TEXT, qty INTEGER, pos INTEGER, prepared INTEGER DEFAULT 0, fam INTEGER DEFAULT 0)''');
       await d.execute('CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)');
     });
   }
@@ -47,12 +52,30 @@ class Db {
     await d.transaction((t) async {
       for (final r in list) {
         final ex = await t.query('refs', where: 'cip = ?', whereArgs: [r.cip]);
-        if (ex.isNotEmpty) continue;
-        await t.insert('refs', {'cip': r.cip, 'name': r.name, 'depot': r.depot, 'pos': pos++, 'hidden': 0, 'validated': 0});
+        if (ex.isNotEmpty) {
+          await t.update('refs', {'famille': r.famille ? 1 : 0}, where: 'cip = ?', whereArgs: [r.cip]);
+          continue;
+        }
+        await t.insert('refs', {'cip': r.cip, 'name': r.name, 'depot': r.depot, 'pos': pos++, 'hidden': 0, 'validated': 0, 'famille': r.famille ? 1 : 0});
         added++;
       }
     });
     return added;
+  }
+
+  /// CIP -> maximum, pour l'export (références dont le maximum est renseigné).
+  Future<Map<String, int>> allMax() async {
+    final rows = await (await db).query('refs', where: 'max_qty IS NOT NULL', orderBy: 'pos');
+    return {for (final m in rows) m['cip'] as String: m['max_qty'] as int};
+  }
+
+  Future<int> applyMax(Map<String, int> maxima) async {
+    final d = await db;
+    var n = 0;
+    for (final e in maxima.entries) {
+      n += await d.update('refs', {'max_qty': e.value, 'qty': null}, where: 'cip = ?', whereArgs: [e.key]);
+    }
+    return n;
   }
 
   Future<int> countRefs() async => Sqflite.firstIntValue(await (await db).rawQuery('SELECT COUNT(*) FROM refs')) ?? 0;
@@ -114,6 +137,7 @@ class Db {
           'qty': r.shownQty,
           'pos': pos++,
           'prepared': 0,
+          'fam': r.famille ? 1 : 0,
         });
         await t.update('refs', {'qty': null, 'validated': 0}, where: 'cip = ?', whereArgs: [r.cip]);
       }

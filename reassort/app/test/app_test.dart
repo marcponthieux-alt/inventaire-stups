@@ -15,6 +15,10 @@ void main() {
     expect(list.where((r) => r.depot == 'PHARMA').length, 30);
     expect(list.first.cip, '3400934423079');
     expect(list.first.depot, 'ROBOT');
+    expect(list.first.famille, false); // null
+    expect(list.firstWhere((r) => r.cip == '3400935766052').famille, true);
+    expect(list.where((r) => r.famille).length, 12);
+    expect(parseMaxCsv(Uint8List.fromList(utf8.encode(exportMaxCsv({'3400934423079': 8})))), {'3400934423079': 8});
     // doublon PHARMACIE + RESERVE -> PHARMA, une seule ligne
     expect(list.where((r) => r.cip == '3400934312908').length, 1);
     expect(list.firstWhere((r) => r.cip == '3400934312908').depot, 'PHARMA');
@@ -30,10 +34,10 @@ void main() {
   });
 
   test('texte du code : CIP, Entrée, quantité, Entrée ; 10 références par code', () {
-    expect(orderText([('3400934423079', 5), ('3400930090718', 12)]), '3400934423079\r5\r3400930090718\r12\r');
+    expect(orderText([('3400934423079', 5, false), ('3400930090718', 12, true)]), '3400934423079\r\x1B5\r3400930090718\r\x1B\x1B12\r');
     final c = chunksOf(List.generate(23, (i) => i));
     expect(c.map((x) => x.length).toList(), [10, 10, 3]);
-    final all = [for (var i = 0; i < 10; i++) ('340000000000$i', i + 1)];
+    final all = [for (var i = 0; i < 10; i++) ('340000000000$i', i + 1, i.isOdd)];
     final text = orderText(all);
     final svg = bw.Barcode.qrCode().toSvg(text, width: 300, height: 300);
     Directory('build').createSync(recursive: true);

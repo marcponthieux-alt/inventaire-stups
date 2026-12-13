@@ -33,7 +33,7 @@ class _ListScreenState extends State<ListScreen> {
     final v = await askNumber(context, r.name, hint: 'Première utilisation : indiquez la quantité maximale à ranger dans le tiroir (valeur par défaut des réassorts).');
     if (v == null) return null;
     await Db.instance.updateRef(r.cip, {'max_qty': v});
-    return Ref(cip: r.cip, name: r.name, depot: r.depot, maxQty: v, pos: r.pos, hidden: r.hidden, qty: r.qty, validated: r.validated);
+    return Ref(cip: r.cip, name: r.name, depot: r.depot, maxQty: v, pos: r.pos, hidden: r.hidden, qty: r.qty, validated: r.validated, famille: r.famille);
   }
 
   Future<void> _step(Ref r, int d) async {

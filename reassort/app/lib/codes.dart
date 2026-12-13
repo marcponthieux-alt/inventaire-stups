@@ -1,11 +1,15 @@
-/// Format de saisie pour la douchette : CIP ⏎ quantité ⏎ CIP ⏎ quantité ⏎ …
+/// Format de saisie pour la douchette :
+///   référence sans famille substituable : CIP ⏎ FIN quantité ⏎
+///   référence avec famille substituable : CIP ⏎ FIN FIN quantité ⏎
+/// « FIN » = touche Échap (ESC, caractère 0x1B) ; à régler ici si la touche change.
 const String kEnter = '\r';
+const String kFin = '\x1B';
 const int kRefsPerCode = 10;
 
-String orderText(List<(String, int)> lines) {
+String orderText(List<(String, int, bool)> lines) {
   final b = StringBuffer();
-  for (final (cip, qty) in lines) {
-    b.write('$cip$kEnter$qty$kEnter');
+  for (final (cip, qty, famille) in lines) {
+    b.write('$cip$kEnter${famille ? '$kFin$kFin' : kFin}$qty$kEnter');
   }
   return b.toString();
 }

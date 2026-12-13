@@ -7,6 +7,7 @@ class Ref {
   final bool hidden;
   final int? qty;
   final bool validated;
+  final bool famille;
   const Ref({
     required this.cip,
     required this.name,
@@ -16,6 +17,7 @@ class Ref {
     required this.hidden,
     required this.qty,
     required this.validated,
+    this.famille = false,
   });
 
   bool get robot => depot == 'ROBOT';
@@ -32,6 +34,7 @@ class Ref {
         hidden: ((m['hidden'] as int?) ?? 0) == 1,
         qty: m['qty'] as int?,
         validated: ((m['validated'] as int?) ?? 0) == 1,
+        famille: ((m['famille'] as int?) ?? 0) == 1,
       );
 }
 
@@ -42,7 +45,8 @@ class OrderLine {
   final String depot;
   final int qty;
   final bool prepared;
-  const OrderLine(this.id, this.cip, this.name, this.depot, this.qty, this.prepared);
+  final bool famille;
+  const OrderLine(this.id, this.cip, this.name, this.depot, this.qty, this.prepared, [this.famille = false]);
 
   factory OrderLine.fromMap(Map<String, Object?> m) => OrderLine(
         m['id'] as int,
@@ -51,6 +55,7 @@ class OrderLine {
         m['depot'] as String,
         m['qty'] as int,
         ((m['prepared'] as int?) ?? 0) == 1,
+        ((m['fam'] as int?) ?? 0) == 1,
       );
 }
 
