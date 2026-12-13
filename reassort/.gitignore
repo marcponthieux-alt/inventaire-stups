@@ -1,0 +1,5 @@
+build/
+*.keystore
+*.jks
+.dart_tool/
+app/android/

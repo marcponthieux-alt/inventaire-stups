@@ -3,6 +3,7 @@ name: Compilation
 on:
   push:
     branches: [main]
+    paths-ignore: ['reassort/**', '.github/workflows/reassort.yml']
   workflow_dispatch:
 
 permissions:

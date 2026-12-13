@@ -1,0 +1,146 @@
+import 'package:barcode_widget/barcode_widget.dart' as bw;
+import 'package:flutter/material.dart';
+
+import '../codes.dart';
+import '../db.dart';
+import '../models.dart';
+import '../ui.dart';
+
+class OrderScreen extends StatefulWidget {
+  final int orderId;
+  const OrderScreen({super.key, required this.orderId});
+
+  @override
+  State<OrderScreen> createState() => _OrderScreenState();
+}
+
+class _OrderScreenState extends State<OrderScreen> {
+  List<OrderLine> _lines = [];
+  int? _open; // ligne dépliée (1er clic) : le 2e clic la marque préparée
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final l = await Db.instance.orderLines(widget.orderId);
+    if (mounted) setState(() => _lines = l);
+  }
+
+  Future<void> _prepared(OrderLine l, bool v) async {
+    await Db.instance.setPrepared(l.id, v);
+    _open = null;
+    _load();
+  }
+
+  Widget _lineRow(OrderLine l) {
+    final open = _open == l.id;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      decoration: BoxDecoration(
+        color: l.prepared ? Colors.white : (l.depot == 'ROBOT' ? C.robotBg : C.pharmaBg),
+        borderRadius: BorderRadius.circular(10),
+        border: l.prepared ? Border.all(color: C.ok, width: 2) : null,
+      ),
+      child: Column(children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => setState(() => _open = open ? null : l.id),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(children: [
+              Icon(l.prepared ? Icons.check_circle : Icons.radio_button_unchecked, color: l.prepared ? C.ok : C.muted),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(l.name, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, decoration: l.prepared ? TextDecoration.lineThrough : null)),
+                  Text(l.cip, style: const TextStyle(fontSize: 11, color: C.muted)),
+                ]),
+              ),
+              Text('× ${l.qty}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+            ]),
+          ),
+        ),
+        if (open)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+            child: SizedBox(
+              width: double.infinity,
+              child: l.prepared
+                  ? OutlinedButton(onPressed: () => _prepared(l, false), child: const Text('Annuler : pas préparée'))
+                  : FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: C.ok, minimumSize: const Size.fromHeight(46)),
+                      onPressed: () => _prepared(l, true),
+                      icon: const Icon(Icons.check),
+                      label: const Text('Ligne préparée'),
+                    ),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final robot = _lines.where((l) => l.depot == 'ROBOT').toList();
+    final pharma = _lines.where((l) => l.depot != 'ROBOT').toList();
+    final chunks = chunksOf(robot);
+    final done = _lines.where((l) => l.prepared).length;
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text('Commande · $done / ${_lines.length} préparées', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          bottom: TabBar(tabs: [Tab(text: 'ROBOT (${robot.length})'), Tab(text: 'PHARMA (${pharma.length})')]),
+        ),
+        body: TabBarView(children: [
+          // ---- ROBOT : codes à scanner, 10 références maximum par code
+          robot.isEmpty
+              ? const Center(child: Text('Aucune ligne ROBOT', style: TextStyle(color: C.muted)))
+              : ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 40), children: [
+                  const Text('Scanner chaque code avec la douchette, puis marquer les lignes préparées. Luminosité de l\'écran au maximum.',
+                      style: TextStyle(color: C.muted, fontSize: 12)),
+                  const SizedBox(height: 10),
+                  for (var i = 0; i < chunks.length; i++) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFD6DEE7))),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Text('Code ${i + 1} / ${chunks.length} · ${chunks[i].length} référence(s)',
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                        const SizedBox(height: 8),
+                        Center(
+                          child: Container(
+                            color: Colors.white,
+                            padding: const EdgeInsets.all(10),
+                            child: bw.BarcodeWidget(
+                              barcode: bw.Barcode.qrCode(errorCorrectLevel: bw.BarcodeQRCorrectionLevel.medium),
+                              data: orderText([for (final l in chunks[i]) (l.cip, l.qty)]),
+                              width: 300,
+                              height: 300,
+                              drawText: false,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        for (final l in chunks[i]) _lineRow(l),
+                      ]),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                ]),
+          // ---- PHARMA : validation ligne par ligne
+          pharma.isEmpty
+              ? const Center(child: Text('Aucune ligne PHARMA', style: TextStyle(color: C.muted)))
+              : ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 40), children: [
+                  const Text('Toucher une ligne, puis « Ligne préparée ».', style: TextStyle(color: C.muted, fontSize: 12)),
+                  const SizedBox(height: 10),
+                  for (final l in pharma) _lineRow(l),
+                ]),
+        ]),
+      ),
+    );
+  }
+}
