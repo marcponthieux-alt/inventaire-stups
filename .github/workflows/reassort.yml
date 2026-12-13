@@ -66,7 +66,7 @@ jobs:
               assert r, 'QR illisible'
               got = bytes(r[0].bytes)
               print('octets lus :', got[:40].hex())
-              assert got == c['text'].encode('latin-1'), 'octets différents (le caractère 0x87 doit être transmis en un seul octet)'
+              assert got == c['text'].encode('latin-1'), 'octets différents'
           print('QR Dart relus : OK')
           PY
       - name: Compilation Réassort Tiroirs de l'APK

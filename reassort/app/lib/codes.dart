@@ -1,10 +1,10 @@
 /// Format de saisie pour la douchette :
 ///   référence sans famille substituable : CIP ⏎ FIN quantité ⏎
 ///   référence avec famille substituable : CIP ⏎ FIN FIN quantité ⏎
-/// « FIN » = touche Fin (End) du clavier. Pour la douchette Honeywell (réglage « Transmit Alternate Extended ASCII »,
-/// actif par défaut), le caractère 0x87 (135) est transmis comme la touche Fin. L'ESC (0x1B) n'était pas reconnu.
+/// « FIN » = touche Échap (Esc) du clavier. Sur une douchette Honeywell (clavier USB), la touche Échap est
+/// envoyée par le caractère 0x0F (SI) ; le caractère 0x1B envoie F6 et 0x87 n'est pas reconnu.
 const String kEnter = '\r';
-const String kFin = '\u0087';
+const String kFin = '\x0F';
 const int kRefsPerCode = 10;
 
 String orderText(List<(String, int, bool)> lines) {
