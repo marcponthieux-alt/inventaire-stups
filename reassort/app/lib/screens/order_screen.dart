@@ -17,6 +17,7 @@ class OrderScreen extends StatefulWidget {
 
 class _OrderScreenState extends State<OrderScreen> {
   List<OrderLine> _lines = [];
+  int _per = kRefsPerCode; // références par code (1 = un code par ligne : pause naturelle entre deux lectures)
   bool _dm = true; // true : DataMatrix, false : QR code
   int? _open; // ligne dépliée (1er clic) : le 2e clic la marque préparée
 
@@ -29,7 +30,13 @@ class _OrderScreenState extends State<OrderScreen> {
   Future<void> _load() async {
     final l = await Db.instance.orderLines(widget.orderId);
     final t = await Db.instance.meta('codeType');
-    if (mounted) setState(() { _lines = l; _dm = t != 'QR'; });
+    final per = int.tryParse(await Db.instance.meta('perCode') ?? '') ?? kRefsPerCode;
+    if (mounted) setState(() { _lines = l; _dm = t != 'QR'; _per = per; });
+  }
+
+  Future<void> _setPer(int n) async {
+    setState(() { _per = n; _open = null; });
+    await Db.instance.setMeta('perCode', '$n');
   }
 
   Future<void> _setType(bool dm) async {
@@ -94,7 +101,7 @@ class _OrderScreenState extends State<OrderScreen> {
   Widget build(BuildContext context) {
     final robot = _lines.where((l) => l.depot == 'ROBOT').toList();
     final pharma = _lines.where((l) => l.depot != 'ROBOT').toList();
-    final chunks = chunksOf(robot);
+    final chunks = chunksOf(robot, _per);
     final done = _lines.where((l) => l.prepared).length;
     return DefaultTabController(
       length: 2,
@@ -119,6 +126,20 @@ class _OrderScreenState extends State<OrderScreen> {
                     selected: {_dm},
                     showSelectedIcon: false,
                     onSelectionChanged: (s) => _setType(s.first),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('Références par code (1 = un code par ligne, si le robot lit trop vite) :', style: TextStyle(color: C.muted, fontSize: 12)),
+                  const SizedBox(height: 4),
+                  SegmentedButton<int>(
+                    segments: const [
+                      ButtonSegment(value: 1, label: Text('1')),
+                      ButtonSegment(value: 3, label: Text('3')),
+                      ButtonSegment(value: 5, label: Text('5')),
+                      ButtonSegment(value: 10, label: Text('10')),
+                    ],
+                    selected: {_per},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (s) => _setPer(s.first),
                   ),
                   const SizedBox(height: 10),
                   for (var i = 0; i < chunks.length; i++) ...[
