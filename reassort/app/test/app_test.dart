@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:barcode_widget/barcode_widget.dart' as bw;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reassort_tiroirs/codes.dart';
 import 'package:reassort_tiroirs/csv_import.dart';
@@ -45,6 +46,9 @@ void main() {
     final text = orderText(all);
     final svg = qrSvg(text);
     Directory('build').createSync(recursive: true);
-    File('build/qr_codes.json').writeAsStringSync(jsonEncode([{'text': text, 'svg': svg}]));
+    File('build/qr_codes.json').writeAsStringSync(jsonEncode([
+      {'text': text, 'svg': svg},
+      {'text': text, 'svg': bw.Barcode.dataMatrix().toSvg(text, width: 300, height: 300)},
+    ]));
   });
 }

@@ -1,3 +1,4 @@
+import 'package:barcode_widget/barcode_widget.dart' as bw;
 import 'package:flutter/material.dart';
 
 import '../codes.dart';
@@ -16,6 +17,7 @@ class OrderScreen extends StatefulWidget {
 
 class _OrderScreenState extends State<OrderScreen> {
   List<OrderLine> _lines = [];
+  bool _dm = true; // true : DataMatrix, false : QR code
   int? _open; // ligne dépliée (1er clic) : le 2e clic la marque préparée
 
   @override
@@ -26,7 +28,13 @@ class _OrderScreenState extends State<OrderScreen> {
 
   Future<void> _load() async {
     final l = await Db.instance.orderLines(widget.orderId);
-    if (mounted) setState(() => _lines = l);
+    final t = await Db.instance.meta('codeType');
+    if (mounted) setState(() { _lines = l; _dm = t != 'QR'; });
+  }
+
+  Future<void> _setType(bool dm) async {
+    setState(() => _dm = dm);
+    await Db.instance.setMeta('codeType', dm ? 'DM' : 'QR');
   }
 
   Future<void> _prepared(OrderLine l, bool v) async {
@@ -102,6 +110,16 @@ class _OrderScreenState extends State<OrderScreen> {
               : ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 40), children: [
                   const Text('Scanner chaque code avec la douchette, puis marquer les lignes préparées. Luminosité de l\'écran au maximum.',
                       style: TextStyle(color: C.muted, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: true, label: Text('DataMatrix')),
+                      ButtonSegment(value: false, label: Text('QR code')),
+                    ],
+                    selected: {_dm},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (s) => _setType(s.first),
+                  ),
                   const SizedBox(height: 10),
                   for (var i = 0; i < chunks.length; i++) ...[
                     Container(
@@ -115,7 +133,15 @@ class _OrderScreenState extends State<OrderScreen> {
                           child: Container(
                             color: Colors.white,
                             padding: const EdgeInsets.all(10),
-                            child: QrWidget(text: orderText([for (final l in chunks[i]) (l.cip, l.qty)]), size: 300),
+                            child: _dm
+                                ? bw.BarcodeWidget(
+                                    barcode: bw.Barcode.dataMatrix(),
+                                    data: orderText([for (final l in chunks[i]) (l.cip, l.qty)]),
+                                    width: 300,
+                                    height: 300,
+                                    drawText: false,
+                                  )
+                                : QrWidget(text: orderText([for (final l in chunks[i]) (l.cip, l.qty)]), size: 300),
                           ),
                         ),
                         const SizedBox(height: 10),
