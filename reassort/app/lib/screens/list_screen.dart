@@ -241,7 +241,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
             contentPadding: EdgeInsets.zero,
             value: _fam,
             title: const Text('Famille générique', style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: Text(_fam ? 'Oui : codage avec 2 touches Échap' : 'Non : codage avec 1 touche Échap'),
+            subtitle: const Text('Information : affiche un « G » sur la ligne'),
             onChanged: (v) => setState(() => _fam = v),
           ),
           OutlinedButton.icon(

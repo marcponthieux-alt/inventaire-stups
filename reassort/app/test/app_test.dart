@@ -38,10 +38,10 @@ void main() {
   });
 
   test('texte du code : CIP, Entrée, quantité, Entrée ; 10 références par code', () {
-    expect(orderText([('3400934423079', 5, false), ('3400930090718', 12, true)]), '3400934423079\r\x0F5\r3400930090718\r\x0F\x0F12\r');
+    expect(orderText([('3400934423079', 5), ('3400930090718', 12)]), '3400934423079\r5\r3400930090718\r12\r');
     final c = chunksOf(List.generate(23, (i) => i));
     expect(c.map((x) => x.length).toList(), [10, 10, 3]);
-    final all = [for (var i = 0; i < 10; i++) ('340000000000$i', i + 1, i.isOdd)];
+    final all = [for (var i = 0; i < 10; i++) ('340000000000$i', i + 1)];
     final text = orderText(all);
     final svg = qrSvg(text);
     Directory('build').createSync(recursive: true);

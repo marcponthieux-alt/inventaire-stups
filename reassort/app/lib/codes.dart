@@ -1,16 +1,11 @@
-/// Format de saisie pour la douchette :
-///   référence sans famille substituable : CIP ⏎ FIN quantité ⏎
-///   référence avec famille substituable : CIP ⏎ FIN FIN quantité ⏎
-/// « FIN » = touche Échap (Esc) du clavier. Sur une douchette Honeywell (clavier USB), la touche Échap est
-/// envoyée par le caractère 0x0F (SI) ; le caractère 0x1B envoie F6 et 0x87 n'est pas reconnu.
+/// Format de saisie lu par le robot : CIP ⏎ quantité ⏎ CIP ⏎ quantité ⏎ …
 const String kEnter = '\r';
-const String kFin = '\x0F';
 const int kRefsPerCode = 10;
 
-String orderText(List<(String, int, bool)> lines) {
+String orderText(List<(String, int)> lines) {
   final b = StringBuffer();
-  for (final (cip, qty, famille) in lines) {
-    b.write('$cip$kEnter${famille ? '$kFin$kFin' : kFin}$qty$kEnter');
+  for (final (cip, qty) in lines) {
+    b.write('$cip$kEnter$qty$kEnter');
   }
   return b.toString();
 }

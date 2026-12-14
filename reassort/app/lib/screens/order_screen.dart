@@ -115,7 +115,7 @@ class _OrderScreenState extends State<OrderScreen> {
                           child: Container(
                             color: Colors.white,
                             padding: const EdgeInsets.all(10),
-                            child: QrWidget(text: orderText([for (final l in chunks[i]) (l.cip, l.qty, l.famille)]), size: 300),
+                            child: QrWidget(text: orderText([for (final l in chunks[i]) (l.cip, l.qty)]), size: 300),
                           ),
                         ),
                         const SizedBox(height: 10),
