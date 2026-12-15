@@ -10,6 +10,7 @@ import '../db.dart';
 import '../models.dart';
 import '../ui.dart';
 import 'douchette_screen.dart';
+import 'plan_screen.dart';
 import 'list_screen.dart';
 import 'order_screen.dart';
 
@@ -55,19 +56,67 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) _open(const ListScreen());
   }
 
+  /// Demande la zone d'un fichier importé zone par zone. Retourne null si annulé.
+  Future<String?> _askZone() async {
+    final zs = await Db.instance.zones();
+    if (!mounted) return null;
+    var pick = await Db.instance.meta('lastImportZone') ?? '';
+    if (!zs.any((z) => z.name == pick)) pick = zs.isEmpty ? '' : zs.first.name;
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: const Text('Zone de ce fichier', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(zs.isEmpty ? 'Aucun plan des tiroirs : dessinez-le d\'abord (menu), ou importez sans zone.' : 'Les nouvelles références arrivent en haut de la zone choisie.'),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: pick,
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('Sans zone')),
+                for (final z in zs) DropdownMenuItem(value: z.name, child: Text(z.name)),
+              ],
+              onChanged: (v) => set(() => pick = v ?? ''),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, pick), child: const Text('Importer')),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _import() async {
     final r = await FilePicker.platform.pickFiles(type: FileType.any, withData: true);
     if (r == null || r.files.isEmpty || r.files.first.bytes == null) return;
     final bytes = r.files.first.bytes!;
     if (isRefsExport(bytes)) {
       final n = await Db.instance.applyRefsImport(parseRefsExport(bytes));
-      if (mounted) toast(context, 'Export relu : $n référence(s) mise(s) à jour (max, dépôt, famille)');
+      if (mounted) toast(context, 'Export relu : $n référence(s) mise(s) à jour (max, dépôt, zone)');
       return;
     }
     final list = parseTiroirCsv(bytes);
     if (list.isEmpty) return toast(context, 'Aucune référence trouvée dans ce fichier');
-    final added = await Db.instance.importRefs(list);
-    if (mounted) toast(context, '$added nouvelle(s) référence(s) ajoutée(s) à la suite (${list.length - added} déjà connue(s))');
+    final multi = list.any((x) => x.zone != null);
+    var zone = '';
+    if (!multi) {
+      final z = await _askZone();
+      if (z == null) return;
+      zone = z;
+      await Db.instance.setMeta('lastImportZone', z);
+    }
+    final res = await Db.instance.importRefs(list, zone: zone);
+    if (!mounted) return;
+    final known = {for (final z in await Db.instance.zones()) z.name};
+    final unknown = {for (final x in list) if ((x.zone ?? zone).isNotEmpty && !known.contains(x.zone ?? zone)) x.zone ?? zone};
+    toast(
+        context,
+        '${res.added} nouvelle(s) référence(s)${multi ? '' : (zone.isEmpty ? '' : ' en haut de la zone $zone')}'
+        '${res.assigned > 0 ? ', ${res.assigned} déjà connue(s) affectée(s) à une zone' : ''}'
+        '${unknown.isEmpty ? '' : '. Zone(s) absente(s) du plan : ${unknown.join(', ')}'}');
   }
 
   Future<void> _exportMax() async {
@@ -95,7 +144,7 @@ class _HomeScreenState extends State<HomeScreen> {
               trailing: const Icon(Icons.visibility),
               onTap: () async {
                 await Db.instance.updateRef(r.cip, {'hidden': 0});
-                await Db.instance.move(r.cip, bottom: true);
+                await Db.instance.toBottomOfZone(r.cip);
                 if (ctx.mounted) Navigator.pop(ctx);
                 if (mounted) toast(context, '« ${r.name} » remise dans la liste (en bas)');
               },
@@ -113,8 +162,9 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('Alice Réassort Tiroirs', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           PopupMenuButton<String>(
-            onSelected: (v) => v == 'import' ? _import() : v == 'export' ? _exportMax() : v == 'slow' ? _open(const DouchetteScreen(retablir: false)) : v == 'fast' ? _open(const DouchetteScreen(retablir: true)) : _hidden(),
+            onSelected: (v) => v == 'plan' ? _open(const PlanScreen()) : v == 'import' ? _import() : v == 'export' ? _exportMax() : v == 'slow' ? _open(const DouchetteScreen(retablir: false)) : v == 'fast' ? _open(const DouchetteScreen(retablir: true)) : _hidden(),
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'plan', child: Text('Plan des tiroirs')),
               PopupMenuItem(value: 'import', child: Text('Importer un fichier tiroir.csv')),
               PopupMenuItem(value: 'export', child: Text('Exporter les références (CSV)')),
               PopupMenuItem(value: 'hidden', child: Text('Références masquées')),

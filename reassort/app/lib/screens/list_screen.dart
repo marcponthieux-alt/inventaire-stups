@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../db.dart';
 import '../models.dart';
 import '../ui.dart';
+import '../zone_schema.dart';
 import 'move_screen.dart';
 import 'order_screen.dart';
 
@@ -17,17 +18,62 @@ class _ListScreenState extends State<ListScreen> {
   List<Ref> _refs = [];
   Map<String, bool> _ordered = {}; // CIP déjà commandés dans ce réassort -> ligne préparée ?
   bool _loading = true;
+  List<Zone> _zones = [];
+  int _rows = 2, _cols = 6;
+  String? _lit; // zone affichée en haut de la liste
+  final _scroll = ScrollController();
+  final _listKey = GlobalKey();
+  final Map<String, GlobalKey> _heads = {}; // en-tête de chaque zone
 
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_track);
     _load();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
     final l = await Db.instance.visibleRefs();
     final o = await Db.instance.orderStatuses();
-    if (mounted) setState(() { _refs = l; _ordered = o; _loading = false; });
+    final z = await Db.instance.zones();
+    final sz = await Db.instance.planSize();
+    if (mounted) {
+      setState(() { _refs = l; _ordered = o; _zones = z; _rows = sz.rows; _cols = sz.cols; _loading = false; });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _track());
+    }
+  }
+
+  /// La case allumée est celle de la dernière zone dont l'en-tête a atteint le haut de la liste.
+  void _track() {
+    final top = (_listKey.currentContext?.findRenderObject() as RenderBox?)?.localToGlobal(Offset.zero).dy;
+    if (top == null) return;
+    String? lit;
+    for (final z in _zones) {
+      final b = _heads[z.name]?.currentContext?.findRenderObject() as RenderBox?;
+      if (b == null || !b.attached) continue;
+      if (b.localToGlobal(Offset.zero).dy <= top + 12) lit = z.name;
+    }
+    lit ??= _firstZone();
+    if (lit != _lit && mounted) setState(() => _lit = lit);
+  }
+
+  String? _firstZone() {
+    for (final z in _zones) {
+      if (_refs.any((r) => r.zone == z.name)) return z.name;
+    }
+    return null;
+  }
+
+  void _jump(String zone) {
+    final c = _heads[zone]?.currentContext;
+    if (c == null || !_refs.any((r) => r.zone == zone)) return toast(context, 'Aucune référence dans la zone $zone');
+    Scrollable.ensureVisible(c, alignment: 0, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
   }
 
   /// Première utilisation d'une référence : le maximum doit être renseigné.
@@ -36,7 +82,7 @@ class _ListScreenState extends State<ListScreen> {
     final v = await askNumber(context, r.name, hint: 'Première utilisation : indiquez la quantité maximale à ranger dans le tiroir (valeur par défaut des réassorts).');
     if (v == null) return null;
     await Db.instance.updateRef(r.cip, {'max_qty': v});
-    return Ref(cip: r.cip, name: r.name, depot: r.depot, maxQty: v, pos: r.pos, hidden: r.hidden, qty: r.qty, validated: r.validated, famille: r.famille);
+    return Ref(cip: r.cip, name: r.name, depot: r.depot, maxQty: v, pos: r.pos, hidden: r.hidden, qty: r.qty, validated: r.validated, zone: r.zone);
   }
 
   Future<void> _step(Ref r, int d) async {
@@ -63,7 +109,7 @@ class _ListScreenState extends State<ListScreen> {
     final res = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _SettingsSheet(ref: r, onChanged: _load),
+      builder: (_) => _SettingsSheet(ref: r, zones: _zones, onChanged: _load),
     );
     if (res == 'move' && mounted) {
       await Navigator.push(context, MaterialPageRoute(builder: (_) => MoveScreen(ref: r)));
@@ -94,11 +140,22 @@ class _ListScreenState extends State<ListScreen> {
       appBar: AppBar(title: Text('Réassort · $nv / ${_refs.length} validées', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView.builder(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 90),
-              itemCount: _refs.length,
-              itemBuilder: (_, i) => _row(_refs[i]),
-            ),
+          : Column(children: [
+              if (_zones.isNotEmpty)
+                Container(
+                  color: Colors.white,
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                  child: ZoneSchema(zones: _zones, rows: _rows, cols: _cols, lit: _lit, onTap: _jump),
+                ),
+              Expanded(
+                child: ListView(
+                  key: _listKey,
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 90),
+                  children: _items(),
+                ),
+              ),
+            ]),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: nv == 0 ? null : _commander,
@@ -108,6 +165,27 @@ class _ListScreenState extends State<ListScreen> {
         label: Text('Commander ($nv)', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
       ),
     );
+  }
+
+  /// Lignes de la liste, avec un en-tête à chaque début de zone (si un plan existe).
+  List<Widget> _items() {
+    if (_zones.isEmpty) return [for (final r in _refs) _row(r)];
+    final names = {for (final z in _zones) z.name};
+    final out = <Widget>[];
+    String? cur;
+    for (final r in _refs) {
+      final z = names.contains(r.zone) ? r.zone : '';
+      if (z != cur) {
+        cur = z;
+        out.add(Padding(
+          key: z.isEmpty ? null : _heads.putIfAbsent(z, () => GlobalKey()),
+          padding: const EdgeInsets.fromLTRB(2, 6, 0, 6),
+          child: Text(z.isEmpty ? 'Sans zone' : 'Zone $z', style: const TextStyle(fontWeight: FontWeight.w900, color: C.pri, fontSize: 14)),
+        ));
+      }
+      out.add(_row(r));
+    }
+    return out;
   }
 
   Widget _row(Ref r) {
@@ -144,7 +222,6 @@ class _ListScreenState extends State<ListScreen> {
             ),
           ]),
           Row(children: [
-            if (r.famille) const GBadge(),
             Expanded(child: Text('${r.cip} · ${r.robot ? 'ROBOT' : 'PHARMA'}${done ? (prepared ? ' · commandée et préparée' : ' · commandée') : ''}', style: const TextStyle(fontSize: 11, color: C.muted))),
             IconButton.filledTonal(onPressed: v ? null : () => _step(r, -1), icon: const Icon(Icons.remove)),
             SizedBox(
@@ -171,8 +248,9 @@ class _ListScreenState extends State<ListScreen> {
 
 class _SettingsSheet extends StatefulWidget {
   final Ref ref;
+  final List<Zone> zones;
   final VoidCallback onChanged;
-  const _SettingsSheet({required this.ref, required this.onChanged});
+  const _SettingsSheet({required this.ref, required this.zones, required this.onChanged});
 
   @override
   State<_SettingsSheet> createState() => _SettingsSheetState();
@@ -180,14 +258,14 @@ class _SettingsSheet extends StatefulWidget {
 
 class _SettingsSheetState extends State<_SettingsSheet> {
   late String _depot;
-  late bool _fam;
+  late String _zone;
   late final TextEditingController _max;
 
   @override
   void initState() {
     super.initState();
     _depot = widget.ref.depot;
-    _fam = widget.ref.famille;
+    _zone = widget.zones.any((z) => z.name == widget.ref.zone) ? widget.ref.zone : '';
     _max = TextEditingController(text: widget.ref.maxQty?.toString() ?? '');
   }
 
@@ -195,12 +273,12 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     final m = int.tryParse(_max.text.trim());
     final old = widget.ref;
     final vals = <String, Object?>{'depot': _depot};
-    if (_fam != old.famille) { vals['famille'] = _fam ? 1 : 0; vals['famille_set'] = 1; }
     if (m != null && m > 0) {
       vals['max_qty'] = m;
       if (old.qty == null || old.qty == old.maxQty) vals['qty'] = null; // le défaut suit le nouveau max
     }
     await Db.instance.updateRef(old.cip, vals);
+    if (_zone != old.zone) await Db.instance.setZoneTop(old.cip, _zone); // arrive en haut de la nouvelle zone
     widget.onChanged();
     if (mounted) Navigator.pop(context);
   }
@@ -237,13 +315,18 @@ class _SettingsSheetState extends State<_SettingsSheet> {
             decoration: const InputDecoration(labelText: 'Quantité maximale', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 12),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _fam,
-            title: const Text('Famille générique', style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('Information : affiche un « G » sur la ligne'),
-            onChanged: (v) => setState(() => _fam = v),
-          ),
+          if (widget.zones.isNotEmpty) ...[
+            DropdownButtonFormField<String>(
+              value: _zone,
+              decoration: const InputDecoration(labelText: 'Zone', border: OutlineInputBorder()),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('Sans zone')),
+                for (final z in widget.zones) DropdownMenuItem(value: z.name, child: Text(z.name)),
+              ],
+              onChanged: (v) => setState(() => _zone = v ?? ''),
+            ),
+            const SizedBox(height: 12),
+          ],
           OutlinedButton.icon(
             onPressed: () => Navigator.pop(context, 'move'),
             icon: const Icon(Icons.swap_vert),

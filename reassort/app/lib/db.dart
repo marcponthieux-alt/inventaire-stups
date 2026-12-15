@@ -14,7 +14,11 @@ class Db {
 
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), 'reassort.db');
-    return openDatabase(path, version: 3, onUpgrade: (d, o, n) async {
+    return openDatabase(path, version: 4, onUpgrade: (d, o, n) async {
+      if (o < 4) {
+        await d.execute("ALTER TABLE refs ADD COLUMN zone TEXT DEFAULT ''");
+        await d.execute('CREATE TABLE zones(r INTEGER, c INTEGER, name TEXT, ord INTEGER, PRIMARY KEY(r, c))');
+      }
       if (o < 3) await d.execute('ALTER TABLE refs ADD COLUMN famille_set INTEGER DEFAULT 0');
       if (o < 2) {
         await d.execute('ALTER TABLE refs ADD COLUMN famille INTEGER DEFAULT 0');
@@ -22,7 +26,8 @@ class Db {
       }
     }, onCreate: (d, v) async {
       await d.execute('''CREATE TABLE refs(cip TEXT PRIMARY KEY, name TEXT, depot TEXT, max_qty INTEGER,
-          pos INTEGER, hidden INTEGER DEFAULT 0, qty INTEGER, validated INTEGER DEFAULT 0, famille INTEGER DEFAULT 0, famille_set INTEGER DEFAULT 0)''');
+          pos INTEGER, hidden INTEGER DEFAULT 0, qty INTEGER, validated INTEGER DEFAULT 0, famille INTEGER DEFAULT 0, famille_set INTEGER DEFAULT 0, zone TEXT DEFAULT '')''');
+      await d.execute('CREATE TABLE zones(r INTEGER, c INTEGER, name TEXT, ord INTEGER, PRIMARY KEY(r, c))');
       await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT)');
       await d.execute('''CREATE TABLE order_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER,
           cip TEXT, name TEXT, depot TEXT, qty INTEGER, pos INTEGER, prepared INTEGER DEFAULT 0, fam INTEGER DEFAULT 0)''');
@@ -43,26 +48,115 @@ class Db {
   Future<bool> get reassortActive async => (await meta('active')) == '1';
 
   // ------------------------------------------------------------------ références
-  /// Ajoute les nouvelles références à la suite (ordre d'apparition des fichiers). Les réglages
-  /// des références déjà connues (max, dépôt, masquée, position) ne sont pas modifiés.
-  Future<int> importRefs(List<ImportedRef> list) async {
+  /// Importe les références d'un fichier. [zone] : zone choisie pour tout le fichier (import zone par zone) ;
+  /// un fichier multi-zone porte sa zone sur chaque ligne. Les nouvelles références arrivent en haut de leur zone,
+  /// dans l'ordre du fichier. Une référence déjà connue sans zone reçoit la zone ; sinon ses réglages ne changent pas
+  /// (sauf si le fichier donne explicitement une zone différente).
+  Future<({int added, int assigned})> importRefs(List<ImportedRef> list, {String zone = ''}) async {
     final d = await db;
-    final mx = Sqflite.firstIntValue(await d.rawQuery('SELECT MAX(pos) FROM refs'));
-    var pos = (mx ?? -1) + 1;
-    var added = 0;
+    var added = 0, assigned = 0;
     await d.transaction((t) async {
+      final fresh = <String, List<ImportedRef>>{};
       for (final r in list) {
+        final z = r.zone ?? zone;
         final ex = await t.query('refs', where: 'cip = ?', whereArgs: [r.cip]);
         if (ex.isNotEmpty) {
-          // la famille du fichier ne remplace pas un réglage fait à la main
-          await t.update('refs', {'famille': r.famille ? 1 : 0}, where: 'cip = ? AND famille_set = 0', whereArgs: [r.cip]);
+          final old = (ex.first['zone'] as String?) ?? '';
+          if (z.isNotEmpty && (old.isEmpty || (r.zone != null && r.zone != old))) {
+            await t.update('refs', {'zone': z}, where: 'cip = ?', whereArgs: [r.cip]);
+            assigned++;
+          }
           continue;
         }
-        await t.insert('refs', {'cip': r.cip, 'name': r.name, 'depot': r.depot, 'pos': pos++, 'hidden': 0, 'validated': 0, 'famille': r.famille ? 1 : 0});
-        added++;
+        fresh.putIfAbsent(z, () => []).add(r);
+      }
+      for (final e in fresh.entries) {
+        final mn = Sqflite.firstIntValue(await t.rawQuery('SELECT MIN(pos) FROM refs WHERE zone = ?', [e.key])) ?? 0;
+        var pos = mn - e.value.length;
+        for (final r in e.value) {
+          await t.insert('refs', {'cip': r.cip, 'name': r.name, 'depot': r.depot, 'pos': pos++, 'hidden': 0, 'validated': 0, 'zone': e.key});
+          added++;
+        }
       }
     });
-    return added;
+    return (added: added, assigned: assigned);
+  }
+
+  // ------------------------------------------------------------------ plan des tiroirs
+  Future<List<Zone>> zones() async => [
+        for (final m in await (await db).query('zones', orderBy: 'ord, r, c')) Zone(m['name'] as String, m['ord'] as int, m['r'] as int, m['c'] as int)
+      ];
+
+  Future<({int rows, int cols})> planSize() async => (
+        rows: int.tryParse(await meta('planRows') ?? '') ?? 2,
+        cols: int.tryParse(await meta('planCols') ?? '') ?? 6,
+      );
+
+  /// Enregistre le plan. Une case rebaptisée entraîne le changement de zone de ses références.
+  Future<void> savePlan(int rows, int cols, List<Zone> cells) async {
+    final d = await db;
+    final old = {for (final z in await zones()) '${z.r}:${z.c}': z.name};
+    final sorted = [...cells]..sort((a, b) => a.ord != b.ord ? a.ord.compareTo(b.ord) : a.r != b.r ? a.r.compareTo(b.r) : a.c.compareTo(b.c));
+    await d.transaction((t) async {
+      for (final z in sorted) {
+        final o = old['${z.r}:${z.c}'];
+        if (o != null && o != z.name) await t.update('refs', {'zone': z.name}, where: 'zone = ?', whereArgs: [o]);
+      }
+      await t.delete('zones');
+      var n = 1;
+      for (final z in sorted) {
+        await t.insert('zones', {'r': z.r, 'c': z.c, 'name': z.name, 'ord': n++});
+      }
+    });
+    await setMeta('planRows', '$rows');
+    await setMeta('planCols', '$cols');
+  }
+
+  /// Ordre d'une zone dans le plan ; zone inconnue ou vide : à la fin.
+  static int zoneOrd(Map<String, int> ords, String z) => ords[z] ?? 1 << 20;
+
+  List<Map<String, Object?>> _sorted(List<Map<String, Object?>> rows, Map<String, int> ords) {
+    final l = [...rows];
+    l.sort((a, b) {
+      final za = zoneOrd(ords, (a['zone'] as String?) ?? ''), zb = zoneOrd(ords, (b['zone'] as String?) ?? '');
+      if (za != zb) return za.compareTo(zb);
+      final pa = (a['pos'] as int?) ?? 0, pb = (b['pos'] as int?) ?? 0;
+      return pa != pb ? pa.compareTo(pb) : (a['cip'] as String).compareTo(b['cip'] as String);
+    });
+    return l;
+  }
+
+  Future<Map<String, int>> _ords() async => {for (final z in await zones()) z.name: z.ord};
+
+  /// Place la référence à l'index [k] de [zone] (la zone '' = références sans zone connue).
+  Future<void> placeInZone(String cip, String zone, int k) async {
+    final d = await db;
+    final names = {for (final z in await zones()) z.name};
+    final key = names.contains(zone) ? zone : '';
+    final all = await visibleRefs();
+    final group = [for (final r in all) if (r.cip != cip && (names.contains(r.zone) ? r.zone : '') == key) r];
+    final ref = all.firstWhere((r) => r.cip == cip);
+    final ordered = [...group]..insert(k.clamp(0, group.length), ref);
+    await d.transaction((t) async {
+      var pos = 0;
+      for (final r in ordered) {
+        await t.update('refs', r.cip == cip ? {'pos': pos++, 'zone': key} : {'pos': pos++}, where: 'cip = ?', whereArgs: [r.cip]);
+      }
+    });
+  }
+
+  Future<void> setZoneTop(String cip, String zone) async {
+    final mn = Sqflite.firstIntValue(await (await db).rawQuery('SELECT MIN(pos) FROM refs WHERE zone = ?', [zone])) ?? 0;
+    await updateRef(cip, {'zone': zone, 'pos': mn - 1});
+  }
+
+  Future<void> toBottomOfZone(String cip) async {
+    final d = await db;
+    final r = await d.query('refs', where: 'cip = ?', whereArgs: [cip]);
+    if (r.isEmpty) return;
+    final z = (r.first['zone'] as String?) ?? '';
+    final mx = Sqflite.firstIntValue(await d.rawQuery('SELECT MAX(pos) FROM refs WHERE zone = ?', [z])) ?? 0;
+    await updateRef(cip, {'pos': mx + 1});
   }
 
   /// CIP -> maximum, pour l'export (références dont le maximum est renseigné).
@@ -72,10 +166,10 @@ class Db {
   }
 
   Future<List<RefExport>> allRefsForExport() async {
-    final rows = await (await db).query('refs', orderBy: 'pos');
+    final rows = _sorted(await (await db).query('refs'), await _ords());
     return [
       for (final m in rows)
-        RefExport(m['cip'] as String, m['name'] as String, m['max_qty'] as int?, m['depot'] as String, ((m['famille'] as int?) ?? 0) == 1)
+        RefExport(m['cip'] as String, m['name'] as String, m['max_qty'] as int?, m['depot'] as String, (m['zone'] as String?) ?? '')
     ];
   }
 
@@ -86,28 +180,11 @@ class Db {
       final v = <String, Object?>{};
       if (e.value.max != null) { v['max_qty'] = e.value.max; v['qty'] = null; }
       if (e.value.depot != null) v['depot'] = e.value.depot;
-      if (e.value.famille != null) { v['famille'] = e.value.famille! ? 1 : 0; v['famille_set'] = 1; }
+      if (e.value.zone != null) v['zone'] = e.value.zone;
       if (v.isEmpty) continue;
       n += await d.update('refs', v, where: 'cip = ?', whereArgs: [e.key]);
     }
     return n;
-  }
-
-  /// Place la référence à l'index [to] de la liste visible.
-  Future<void> moveTo(String cip, int to) async {
-    final list = await visibleRefs();
-    final i = list.indexWhere((r) => r.cip == cip);
-    if (i < 0) return;
-    final r = list.removeAt(i);
-    list.insert(to.clamp(0, list.length), r);
-    final d = await db;
-    final hidden = await hiddenRefs();
-    await d.transaction((t) async {
-      var pos = 0;
-      for (final x in [...list, ...hidden]) {
-        await t.update('refs', {'pos': pos++}, where: 'cip = ?', whereArgs: [x.cip]);
-      }
-    });
   }
 
   /// État des lignes déjà commandées depuis le début du réassort en cours : CIP -> préparée ?
@@ -123,43 +200,17 @@ class Db {
     return out;
   }
 
-  Future<void> setFamille(String cip, bool v) async {
-    await updateRef(cip, {'famille': v ? 1 : 0, 'famille_set': 1});
-  }
-
   Future<int> countRefs() async => Sqflite.firstIntValue(await (await db).rawQuery('SELECT COUNT(*) FROM refs')) ?? 0;
 
+  /// Références visibles dans l'ordre du plan : zone par zone, puis position dans la zone.
   Future<List<Ref>> visibleRefs() async =>
-      [for (final m in await (await db).query('refs', where: 'hidden = 0', orderBy: 'pos')) Ref.fromMap(m)];
+      [for (final m in _sorted(await (await db).query('refs', where: 'hidden = 0'), await _ords())) Ref.fromMap(m)];
 
   Future<List<Ref>> hiddenRefs() async =>
       [for (final m in await (await db).query('refs', where: 'hidden = 1', orderBy: 'pos')) Ref.fromMap(m)];
 
   Future<void> updateRef(String cip, Map<String, Object?> values) async {
     await (await db).update('refs', values, where: 'cip = ?', whereArgs: [cip]);
-  }
-
-  /// Déplace une référence visible : delta -1 (monter), +1 (descendre), ou vers le haut / le bas.
-  Future<void> move(String cip, {int delta = 0, bool top = false, bool bottom = false}) async {
-    final list = await visibleRefs();
-    final i = list.indexWhere((r) => r.cip == cip);
-    if (i < 0) return;
-    final r = list.removeAt(i);
-    var j = top ? 0 : bottom ? list.length : i + delta;
-    if (j < 0) j = 0;
-    if (j > list.length) j = list.length;
-    list.insert(j, r);
-    final d = await db;
-    final hidden = await hiddenRefs();
-    await d.transaction((t) async {
-      var pos = 0;
-      for (final x in list) {
-        await t.update('refs', {'pos': pos++}, where: 'cip = ?', whereArgs: [x.cip]);
-      }
-      for (final x in hidden) {
-        await t.update('refs', {'pos': pos++}, where: 'cip = ?', whereArgs: [x.cip]);
-      }
-    });
   }
 
   // ------------------------------------------------------------------ réassort
@@ -172,7 +223,7 @@ class Db {
   /// Crée la commande avec les lignes validées ; les lignes non validées restent dans le réassort en cours.
   Future<int?> commander() async {
     final d = await db;
-    final valid = [for (final m in await d.query('refs', where: 'hidden = 0 AND validated = 1', orderBy: 'pos')) Ref.fromMap(m)];
+    final valid = [for (final r in await visibleRefs()) if (r.validated) r];
     if (valid.isEmpty) return null;
     late int id;
     await d.transaction((t) async {
@@ -187,7 +238,6 @@ class Db {
           'qty': r.shownQty,
           'pos': pos++,
           'prepared': 0,
-          'fam': r.famille ? 1 : 0,
         });
         await t.update('refs', {'qty': null, 'validated': 0}, where: 'cip = ?', whereArgs: [r.cip]);
       }

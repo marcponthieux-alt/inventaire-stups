@@ -17,17 +17,22 @@ void main() {
     expect(list.where((r) => r.depot == 'PHARMA').length, 30);
     expect(list.first.cip, '3400934423079');
     expect(list.first.depot, 'ROBOT');
-    expect(list.first.famille, false); // null
-    expect(list.firstWhere((r) => r.cip == '3400935766052').famille, true);
-    expect(list.where((r) => r.famille).length, 12);
-    final exp = Uint8List.fromList(utf8.encode(exportRefsCsv([const RefExport('3400934423079', 'ADRIGYL', 8, 'ROBOT', true)])));
+    expect(list.every((r) => r.zone == null), true); // fichier sans colonne Zone
+    final exp = Uint8List.fromList(utf8.encode(exportRefsCsv([const RefExport('3400934423079', 'ADRIGYL', 8, 'ROBOT', 'C1H')])));
     expect(isRefsExport(exp), true);
     final back = parseRefsExport(exp)['3400934423079']!;
-    expect([back.max, back.depot, back.famille], [8, 'ROBOT', true]);
-    expect(utf8.decode(exp).contains('3400934423079;ADRIGYL;8;ROBOT;oui'), true);
+    expect([back.max, back.depot, back.zone], [8, 'ROBOT', 'C1H']);
+    expect(utf8.decode(exp).contains('3400934423079;ADRIGYL;8;ROBOT;C1H'), true);
     // doublon PHARMACIE + RESERVE -> PHARMA, une seule ligne
     expect(list.where((r) => r.cip == '3400934312908').length, 1);
     expect(list.firstWhere((r) => r.cip == '3400934312908').depot, 'PHARMA');
+  });
+
+  test('import multi-zone : colonne Zone repérée dans l\'en-tête', () {
+    final csv = 'Code produit;Désignation;Stock total;Dépôt;Zone;\n'
+        '3400000000001;PRODUIT A;1;ROBOT;c1h;\n3400000000002;PRODUIT B;1;PHARMACIE;C2B;\n3400000000003;PRODUIT C;1;ROBOT;;\n';
+    final l = parseTiroirCsv(Uint8List.fromList(utf8.encode(csv)));
+    expect(l.map((r) => r.zone).toList(), ['C1H', 'C2B', null]);
   });
 
   test('doublon avec un dépôt ROBOT -> ROBOT', () {

@@ -6,8 +6,8 @@ class ImportedRef {
   final String cip;
   final String name;
   final String depot; // 'ROBOT' ou 'PHARMA'
-  final bool famille; // colonne « Famille substituable » renseignée (autre que null)
-  const ImportedRef(this.cip, this.name, this.depot, [this.famille = false]);
+  final String? zone; // colonne « Zone » du fichier (import multi-zone), sinon null
+  const ImportedRef(this.cip, this.name, this.depot, [this.zone]);
 }
 
 String decodeCsv(Uint8List bytes) {
@@ -27,8 +27,9 @@ List<ImportedRef> parseTiroirCsv(Uint8List bytes) {
   final lines = text.split(RegExp(r'\r?\n'));
   final names = <String, String>{};
   final robot = <String, bool>{};
-  final fam = <String, bool>{};
+  final zones = <String, String>{};
   final order = <String>[];
+  var zoneCol = -1; // colonne « Zone » repérée dans l'en-tête (import multi-zone)
   final digits = RegExp(r'^\d{8,14}$');
   for (final line in lines) {
     if (line.trim().isEmpty) continue;
@@ -36,37 +37,43 @@ List<ImportedRef> parseTiroirCsv(Uint8List bytes) {
     final c = line.split(sep);
     if (c.length < 4) continue;
     final cip = c[0].trim();
-    if (!digits.hasMatch(cip)) continue; // en-tête ou ligne vide
+    if (!digits.hasMatch(cip)) {
+      // en-tête ou ligne vide : on y cherche la colonne « Zone »
+      for (var i = 0; i < c.length; i++) {
+        final h = c[i].toLowerCase().replaceAll('\uFEFF', '').trim();
+        if (h == 'zone' || h.startsWith('zone ')) zoneCol = i;
+      }
+      continue;
+    }
     final name = c[1].trim().replaceAll(RegExp(r'\s+'), ' ');
     final dep = c[3].trim().toUpperCase();
     if (!names.containsKey(cip)) {
       names[cip] = name;
       robot[cip] = false;
-      fam[cip] = false;
       order.add(cip);
     }
     if (dep == 'ROBOT') robot[cip] = true;
-    if (c.length > 4) {
-      final f = c[4].trim();
-      if (f.isNotEmpty && f.toLowerCase() != 'null') fam[cip] = true;
+    if (zoneCol >= 0 && c.length > zoneCol) {
+      final z = c[zoneCol].trim().toUpperCase();
+      if (z.isNotEmpty && !zones.containsKey(cip)) zones[cip] = z;
     }
   }
-  return [for (final k in order) ImportedRef(k, names[k]!, robot[k]! ? 'ROBOT' : 'PHARMA', fam[k]!)];
+  return [for (final k in order) ImportedRef(k, names[k]!, robot[k]! ? 'ROBOT' : 'PHARMA', zones[k])];
 }
 
 /// Une ligne de l'export des références.
 class RefExport {
   final String cip, name, depot;
   final int? max;
-  final bool famille;
-  const RefExport(this.cip, this.name, this.max, this.depot, this.famille);
+  final String zone;
+  const RefExport(this.cip, this.name, this.max, this.depot, this.zone);
 }
 
-/// Export : CIP ; désignation ; max ; dépôt (ROBOT ou PHARMA) ; famille générique (oui ou non).
+/// Export : CIP ; désignation ; max ; dépôt (ROBOT ou PHARMA) ; zone géographique.
 String exportRefsCsv(List<RefExport> list) {
-  final b = StringBuffer('\uFEFFCIP;Désignation;Max;Dépôt;Famille générique\r\n');
+  final b = StringBuffer('\uFEFFCIP;Désignation;Max;Dépôt;Zone\r\n');
   for (final r in list) {
-    b.write('${r.cip};${r.name.replaceAll(';', ' ')};${r.max ?? ''};${r.depot};${r.famille ? 'oui' : 'non'}\r\n');
+    b.write('${r.cip};${r.name.replaceAll(';', ' ')};${r.max ?? ''};${r.depot};${r.zone}\r\n');
   }
   return b.toString();
 }
@@ -74,8 +81,8 @@ String exportRefsCsv(List<RefExport> list) {
 class RefImport {
   final int? max;
   final String? depot;
-  final bool? famille;
-  const RefImport(this.max, this.depot, this.famille);
+  final String? zone;
+  const RefImport(this.max, this.depot, this.zone);
 }
 
 bool isRefsExport(Uint8List bytes) {
@@ -84,7 +91,7 @@ bool isRefsExport(Uint8List bytes) {
   return first.contains(';max');
 }
 
-/// Relit un export des références : CIP -> (max, dépôt, famille).
+/// Relit un export des références : CIP -> (max, dépôt, zone).
 Map<String, RefImport> parseRefsExport(Uint8List bytes) {
   final out = <String, RefImport>{};
   for (final line in decodeCsv(bytes).replaceAll('\uFEFF', '').split(RegExp(r'\r?\n'))) {
@@ -94,8 +101,9 @@ Map<String, RefImport> parseRefsExport(Uint8List bytes) {
     if (!RegExp(r'^\d{8,14}$').hasMatch(cip)) continue;
     final m = int.tryParse(c[2].trim());
     final dep = c.length > 3 ? c[3].trim().toUpperCase() : '';
-    final fam = c.length > 4 ? c[4].trim().toLowerCase() : '';
-    out[cip] = RefImport(m != null && m > 0 ? m : null, (dep == 'ROBOT' || dep == 'PHARMA') ? dep : null, fam == 'oui' ? true : fam == 'non' ? false : null);
+    var zone = c.length > 4 ? c[4].trim().toUpperCase() : '';
+    if (zone == 'OUI' || zone == 'NON') zone = ''; // ancien export (famille générique) : ignoré
+    out[cip] = RefImport(m != null && m > 0 ? m : null, (dep == 'ROBOT' || dep == 'PHARMA') ? dep : null, zone.isEmpty ? null : zone);
   }
   return out;
 }

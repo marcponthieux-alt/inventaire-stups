@@ -7,7 +7,7 @@ class Ref {
   final bool hidden;
   final int? qty;
   final bool validated;
-  final bool famille;
+  final String zone; // nom de la zone géographique (C1H…), vide si aucune
   const Ref({
     required this.cip,
     required this.name,
@@ -17,7 +17,7 @@ class Ref {
     required this.hidden,
     required this.qty,
     required this.validated,
-    this.famille = false,
+    this.zone = '',
   });
 
   bool get robot => depot == 'ROBOT';
@@ -34,8 +34,15 @@ class Ref {
         hidden: ((m['hidden'] as int?) ?? 0) == 1,
         qty: m['qty'] as int?,
         validated: ((m['validated'] as int?) ?? 0) == 1,
-        famille: ((m['famille'] as int?) ?? 0) == 1,
+        zone: (m['zone'] as String?) ?? '',
       );
+}
+
+/// Une case du plan des tiroirs (ligne r, colonne c, nom de zone, ordre d'apparition).
+class Zone {
+  final String name;
+  final int ord, r, c;
+  const Zone(this.name, this.ord, this.r, this.c);
 }
 
 class OrderLine {
@@ -45,8 +52,7 @@ class OrderLine {
   final String depot;
   final int qty;
   final bool prepared;
-  final bool famille;
-  const OrderLine(this.id, this.cip, this.name, this.depot, this.qty, this.prepared, [this.famille = false]);
+  const OrderLine(this.id, this.cip, this.name, this.depot, this.qty, this.prepared);
 
   factory OrderLine.fromMap(Map<String, Object?> m) => OrderLine(
         m['id'] as int,
@@ -55,7 +61,6 @@ class OrderLine {
         m['depot'] as String,
         m['qty'] as int,
         ((m['prepared'] as int?) ?? 0) == 1,
-        ((m['fam'] as int?) ?? 0) == 1,
       );
 }
 
