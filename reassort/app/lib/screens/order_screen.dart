@@ -6,6 +6,7 @@ import '../db.dart';
 import '../models.dart';
 import '../qr_view.dart';
 import '../ui.dart';
+import 'douchette_screen.dart';
 
 class OrderScreen extends StatefulWidget {
   final int orderId;
@@ -117,6 +118,24 @@ class _OrderScreenState extends State<OrderScreen> {
               : ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 40), children: [
                   const Text('Scanner chaque code avec la douchette, puis marquer les lignes préparées. Luminosité de l\'écran au maximum.',
                       style: TextStyle(color: C.muted, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DouchetteScreen(retablir: false))),
+                        icon: const Icon(Icons.slow_motion_video),
+                        label: const Text('1. Ralentir la douchette'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DouchetteScreen(retablir: true))),
+                        icon: const Icon(Icons.speed),
+                        label: const Text('3. Rétablir'),
+                      ),
+                    ),
+                  ]),
                   const SizedBox(height: 8),
                   SegmentedButton<bool>(
                     segments: const [

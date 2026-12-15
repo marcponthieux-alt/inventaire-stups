@@ -6,6 +6,7 @@ import 'package:barcode_widget/barcode_widget.dart' as bw;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reassort_tiroirs/codes.dart';
 import 'package:reassort_tiroirs/csv_import.dart';
+import 'package:reassort_tiroirs/douchette.dart';
 import 'package:reassort_tiroirs/qr_view.dart';
 
 void main() {
@@ -49,6 +50,18 @@ void main() {
     File('build/qr_codes.json').writeAsStringSync(jsonEncode([
       {'text': text, 'svg': svg},
       {'text': text, 'svg': bw.Barcode.dataMatrix().toSvg(text, width: 300, height: 300)},
+      for (final r in [...sequenceDelai('03'), ...sequenceDelai('01')])
+        {'text': r.texte, 'svg': r.dataMatrix ? bw.Barcode.dataMatrix().toSvg(r.texte, width: 300, height: 300) : code128Svg(r.texte)},
     ]));
+  });
+
+  test('codes de réglage douchette : séquence et Code 128', () {
+    final s = sequenceDelai('03');
+    expect(s.map((e) => e.texte).toList(), ['00000\r', '0287\r', '0\r', '3\r', '00000\r']);
+    expect(s[1].dataMatrix, true);
+    expect(sequenceDelai('01')[3].texte, '1\r');
+    // '0\r' : départ A (103) + '0' (16) + Entrée (77) + clé (103+16+2*77 = 273 -> 273 % 103 = 67)
+    final m = code128A('0\r');
+    expect(m.length, 11 * 4 + 13);
   });
 }

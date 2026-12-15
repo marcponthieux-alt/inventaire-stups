@@ -9,6 +9,7 @@ import '../csv_import.dart';
 import '../db.dart';
 import '../models.dart';
 import '../ui.dart';
+import 'douchette_screen.dart';
 import 'list_screen.dart';
 import 'order_screen.dart';
 
@@ -112,11 +113,13 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('Alice Réassort Tiroirs', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           PopupMenuButton<String>(
-            onSelected: (v) => v == 'import' ? _import() : v == 'export' ? _exportMax() : _hidden(),
+            onSelected: (v) => v == 'import' ? _import() : v == 'export' ? _exportMax() : v == 'slow' ? _open(const DouchetteScreen(retablir: false)) : v == 'fast' ? _open(const DouchetteScreen(retablir: true)) : _hidden(),
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'import', child: Text('Importer un fichier tiroir.csv')),
               PopupMenuItem(value: 'export', child: Text('Exporter les références (CSV)')),
               PopupMenuItem(value: 'hidden', child: Text('Références masquées')),
+              PopupMenuItem(value: 'slow', child: Text('Ralentir la douchette du robot')),
+              PopupMenuItem(value: 'fast', child: Text('Rétablir la douchette du robot')),
             ],
           ),
         ],
