@@ -335,7 +335,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
             contentPadding: EdgeInsets.zero,
             value: _fam,
             title: const Text('Famille générique', style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('Code LGPI : deux Échap au lieu d\'un. Affiche un « G » sur la ligne.'),
+            subtitle: const Text('Code LGPI : Échap, Entrée, Échap au lieu d\'un seul Échap. Affiche un « G » sur la ligne.'),
             onChanged: (v) => setState(() => _fam = v),
           ),
           OutlinedButton.icon(

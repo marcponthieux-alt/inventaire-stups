@@ -51,7 +51,7 @@ void main() {
     final c = chunksOf(List.generate(23, (i) => i));
     expect(c.map((x) => x.length).toList(), [10, 10, 3]);
     final all = [for (var i = 0; i < 10; i++) ('340000000000$i', i + 1, i.isOdd)];
-    expect(orderText([('3400934423079', 5, false), ('3400930090718', 12, true)], lgpi: true), '3400934423079\r\x0F5\r3400930090718\r\x0F\x0F12\r');
+    expect(orderText([('3400934423079', 5, false), ('3400930090718', 12, true)], lgpi: true), '3400934423079\r\x0F5\r3400930090718\r\x0F\r\x0F12\r');
     final text = orderText(all, lgpi: true);
     final svg = qrSvg(text);
     Directory('build').createSync(recursive: true);

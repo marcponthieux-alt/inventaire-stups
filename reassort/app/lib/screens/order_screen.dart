@@ -136,7 +136,7 @@ class _OrderScreenState extends State<OrderScreen> {
                   const SizedBox(height: 6),
                   Text(
                       _lgpi
-                          ? 'Codes à scanner dans LGPI : CIP, Entrée, Échap (deux pour « G »), quantité, Entrée. Luminosité de l\'écran au maximum.'
+                          ? 'Codes à scanner dans LGPI : CIP, Entrée, Échap (pour « G » : Échap, Entrée, Échap), quantité, Entrée. Luminosité de l\'écran au maximum.'
                           : 'Codes à scanner avec la douchette du robot : CIP, Entrée, quantité, Entrée. Luminosité de l\'écran au maximum.',
                       style: const TextStyle(color: C.muted, fontSize: 12)),
                   const SizedBox(height: 8),
