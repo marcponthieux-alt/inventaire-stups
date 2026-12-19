@@ -70,7 +70,7 @@ class _DouchetteScreenState extends State<DouchetteScreen> {
           child: Center(
             child: s.dataMatrix
                 ? bw.BarcodeWidget(barcode: bw.Barcode.dataMatrix(), data: s.texte, width: 260, height: 260, drawText: false)
-                : SizedBox(width: double.infinity, height: 150, child: CustomPaint(painter: _Bars(code128A(s.texte)))),
+                : SizedBox(width: double.infinity, height: 150, child: CustomPaint(painter: Bars(code128A(s.texte)))),
           ),
         ),
         const SizedBox(height: 20),
@@ -103,9 +103,9 @@ class _DouchetteScreenState extends State<DouchetteScreen> {
   }
 }
 
-class _Bars extends CustomPainter {
+class Bars extends CustomPainter {
   final List<bool> modules;
-  _Bars(this.modules);
+  Bars(this.modules);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -123,5 +123,5 @@ class _Bars extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _Bars old) => old.modules != modules;
+  bool shouldRepaint(covariant Bars old) => old.modules != modules;
 }

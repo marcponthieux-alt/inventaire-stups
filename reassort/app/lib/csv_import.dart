@@ -7,7 +7,8 @@ class ImportedRef {
   final String name;
   final String depot; // 'ROBOT' ou 'PHARMA'
   final String? zone; // colonne « Zone » du fichier (import multi-zone), sinon null
-  const ImportedRef(this.cip, this.name, this.depot, [this.zone]);
+  final bool? famille; // colonne « Famille substituable » : renseignée (autre que null) = famille générique
+  const ImportedRef(this.cip, this.name, this.depot, [this.zone, this.famille]);
 }
 
 String decodeCsv(Uint8List bytes) {
@@ -30,6 +31,8 @@ List<ImportedRef> parseTiroirCsv(Uint8List bytes) {
   final zones = <String, String>{};
   final order = <String>[];
   var zoneCol = -1; // colonne « Zone » repérée dans l'en-tête (import multi-zone)
+  var famCol = -1; // colonne « Famille… » repérée dans l'en-tête
+  final fam = <String, bool>{};
   final digits = RegExp(r'^\d{8,14}$');
   for (final line in lines) {
     if (line.trim().isEmpty) continue;
@@ -42,6 +45,7 @@ List<ImportedRef> parseTiroirCsv(Uint8List bytes) {
       for (var i = 0; i < c.length; i++) {
         final h = c[i].toLowerCase().replaceAll('\uFEFF', '').trim();
         if (h == 'zone' || h.startsWith('zone ')) zoneCol = i;
+        if (h.startsWith('famille')) famCol = i;
       }
       continue;
     }
@@ -53,12 +57,17 @@ List<ImportedRef> parseTiroirCsv(Uint8List bytes) {
       order.add(cip);
     }
     if (dep == 'ROBOT') robot[cip] = true;
+    if (famCol >= 0 && c.length > famCol) {
+      final f = c[famCol].trim().toLowerCase();
+      if (f.isNotEmpty && f != 'null' && f != 'non') fam[cip] = true;
+      fam.putIfAbsent(cip, () => false);
+    }
     if (zoneCol >= 0 && c.length > zoneCol) {
       final z = c[zoneCol].trim().toUpperCase();
       if (z.isNotEmpty && !zones.containsKey(cip)) zones[cip] = z;
     }
   }
-  return [for (final k in order) ImportedRef(k, names[k]!, robot[k]! ? 'ROBOT' : 'PHARMA', zones[k])];
+  return [for (final k in order) ImportedRef(k, names[k]!, robot[k]! ? 'ROBOT' : 'PHARMA', zones[k], fam[k])];
 }
 
 /// Une ligne de l'export des références.
@@ -66,14 +75,15 @@ class RefExport {
   final String cip, name, depot;
   final int? max;
   final String zone;
-  const RefExport(this.cip, this.name, this.max, this.depot, this.zone);
+  final bool famille;
+  const RefExport(this.cip, this.name, this.max, this.depot, this.zone, [this.famille = false]);
 }
 
-/// Export : CIP ; désignation ; max ; dépôt (ROBOT ou PHARMA) ; zone géographique.
+/// Export : CIP ; désignation ; max ; dépôt (ROBOT ou PHARMA) ; zone géographique ; famille générique (oui ou non).
 String exportRefsCsv(List<RefExport> list) {
-  final b = StringBuffer('\uFEFFCIP;Désignation;Max;Dépôt;Zone\r\n');
+  final b = StringBuffer('\uFEFFCIP;Désignation;Max;Dépôt;Zone;Famille générique\r\n');
   for (final r in list) {
-    b.write('${r.cip};${r.name.replaceAll(';', ' ')};${r.max ?? ''};${r.depot};${r.zone}\r\n');
+    b.write('${r.cip};${r.name.replaceAll(';', ' ')};${r.max ?? ''};${r.depot};${r.zone};${r.famille ? 'oui' : 'non'}\r\n');
   }
   return b.toString();
 }
@@ -82,7 +92,8 @@ class RefImport {
   final int? max;
   final String? depot;
   final String? zone;
-  const RefImport(this.max, this.depot, this.zone);
+  final bool? famille;
+  const RefImport(this.max, this.depot, this.zone, [this.famille]);
 }
 
 bool isRefsExport(Uint8List bytes) {
@@ -102,8 +113,10 @@ Map<String, RefImport> parseRefsExport(Uint8List bytes) {
     final m = int.tryParse(c[2].trim());
     final dep = c.length > 3 ? c[3].trim().toUpperCase() : '';
     var zone = c.length > 4 ? c[4].trim().toUpperCase() : '';
-    if (zone == 'OUI' || zone == 'NON') zone = ''; // ancien export (famille générique) : ignoré
-    out[cip] = RefImport(m != null && m > 0 ? m : null, (dep == 'ROBOT' || dep == 'PHARMA') ? dep : null, zone.isEmpty ? null : zone);
+    var f = c.length > 5 ? c[5].trim().toUpperCase() : '';
+    if (zone == 'OUI' || zone == 'NON') { f = zone; zone = ''; } // ancien export : 5e colonne = famille générique
+    out[cip] = RefImport(m != null && m > 0 ? m : null, (dep == 'ROBOT' || dep == 'PHARMA') ? dep : null, zone.isEmpty ? null : zone,
+        f == 'OUI' ? true : f == 'NON' ? false : null);
   }
   return out;
 }

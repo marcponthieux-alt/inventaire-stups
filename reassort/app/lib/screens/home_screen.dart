@@ -10,6 +10,7 @@ import '../db.dart';
 import '../models.dart';
 import '../ui.dart';
 import 'douchette_screen.dart';
+import 'honeywell_screen.dart';
 import 'plan_screen.dart';
 import 'list_screen.dart';
 import 'order_screen.dart';
@@ -95,7 +96,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final bytes = r.files.first.bytes!;
     if (isRefsExport(bytes)) {
       final n = await Db.instance.applyRefsImport(parseRefsExport(bytes));
-      if (mounted) toast(context, 'Export relu : $n référence(s) mise(s) à jour (max, dépôt, zone)');
+      if (mounted) toast(context, 'Export relu : $n référence(s) mise(s) à jour (max, dépôt, zone, famille)');
       return;
     }
     final list = parseTiroirCsv(bytes);
@@ -162,7 +163,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('Alice Réassort Tiroirs', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           PopupMenuButton<String>(
-            onSelected: (v) => v == 'plan' ? _open(const PlanScreen()) : v == 'import' ? _import() : v == 'export' ? _exportMax() : v == 'slow' ? _open(const DouchetteScreen(retablir: false)) : v == 'fast' ? _open(const DouchetteScreen(retablir: true)) : _hidden(),
+            onSelected: (v) => v == 'plan' ? _open(const PlanScreen()) : v == 'import' ? _import() : v == 'export' ? _exportMax() : v == 'slow' ? _open(const DouchetteScreen(retablir: false)) : v == 'fast' ? _open(const DouchetteScreen(retablir: true)) : v == 'hwslow' ? _open(const HoneywellScreen(retablir: false)) : v == 'hwfast' ? _open(const HoneywellScreen(retablir: true)) : _hidden(),
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'plan', child: Text('Plan des tiroirs')),
               PopupMenuItem(value: 'import', child: Text('Importer un fichier tiroir.csv')),
@@ -170,6 +171,8 @@ class _HomeScreenState extends State<HomeScreen> {
               PopupMenuItem(value: 'hidden', child: Text('Références masquées')),
               PopupMenuItem(value: 'slow', child: Text('Ralentir la douchette du robot')),
               PopupMenuItem(value: 'fast', child: Text('Rétablir la douchette du robot')),
+              PopupMenuItem(value: 'hwslow', child: Text('Ralentir la Honeywell (LGPI)')),
+              PopupMenuItem(value: 'hwfast', child: Text('Rétablir la Honeywell (LGPI)')),
             ],
           ),
         ],

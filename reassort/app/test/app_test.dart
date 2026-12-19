@@ -18,11 +18,13 @@ void main() {
     expect(list.first.cip, '3400934423079');
     expect(list.first.depot, 'ROBOT');
     expect(list.every((r) => r.zone == null), true); // fichier sans colonne Zone
-    final exp = Uint8List.fromList(utf8.encode(exportRefsCsv([const RefExport('3400934423079', 'ADRIGYL', 8, 'ROBOT', 'C1H')])));
+    expect(list.firstWhere((r) => r.cip == '3400935766052').famille, true);
+    expect(list.where((r) => r.famille == true).length, 12);
+    final exp = Uint8List.fromList(utf8.encode(exportRefsCsv([const RefExport('3400934423079', 'ADRIGYL', 8, 'ROBOT', 'C1H', true)])));
     expect(isRefsExport(exp), true);
     final back = parseRefsExport(exp)['3400934423079']!;
-    expect([back.max, back.depot, back.zone], [8, 'ROBOT', 'C1H']);
-    expect(utf8.decode(exp).contains('3400934423079;ADRIGYL;8;ROBOT;C1H'), true);
+    expect([back.max, back.depot, back.zone, back.famille], [8, 'ROBOT', 'C1H', true]);
+    expect(utf8.decode(exp).contains('3400934423079;ADRIGYL;8;ROBOT;C1H;oui'), true);
     // doublon PHARMACIE + RESERVE -> PHARMA, une seule ligne
     expect(list.where((r) => r.cip == '3400934312908').length, 1);
     expect(list.firstWhere((r) => r.cip == '3400934312908').depot, 'PHARMA');
@@ -45,11 +47,12 @@ void main() {
   });
 
   test('texte du code : CIP, Entrée, quantité, Entrée ; 10 références par code', () {
-    expect(orderText([('3400934423079', 5), ('3400930090718', 12)]), '3400934423079\r5\r3400930090718\r12\r');
+    expect(orderText([('3400934423079', 5, false), ('3400930090718', 12, true)]), '3400934423079\r5\r3400930090718\r12\r');
     final c = chunksOf(List.generate(23, (i) => i));
     expect(c.map((x) => x.length).toList(), [10, 10, 3]);
-    final all = [for (var i = 0; i < 10; i++) ('340000000000$i', i + 1)];
-    final text = orderText(all);
+    final all = [for (var i = 0; i < 10; i++) ('340000000000$i', i + 1, i.isOdd)];
+    expect(orderText([('3400934423079', 5, false), ('3400930090718', 12, true)], lgpi: true), '3400934423079\r\x0F5\r3400930090718\r\x0F\x0F12\r');
+    final text = orderText(all, lgpi: true);
     final svg = qrSvg(text);
     Directory('build').createSync(recursive: true);
     File('build/qr_codes.json').writeAsStringSync(jsonEncode([
@@ -65,6 +68,8 @@ void main() {
     expect(s.map((e) => e.texte).toList(), ['00000\r', '0287\r', '0\r', '3\r', '00000\r']);
     expect(s[1].dataMatrix, true);
     expect(sequenceDelai('01')[3].texte, '1\r');
+    expect(sequenceHoneywell(1000, 500).map((e) => e.texte.substring(1)).toList(), ['DLY_XX0D.', 'DLYCRX200.', 'DLYFNC100.']);
+    expect(code128A(sequenceHoneywell(1000, 500)[1].texte).length, 11 * 13 + 13);
     // '0\r' : départ A (103) + '0' (16) + Entrée (77) + clé (103+16+2*77 = 273 -> 273 % 103 = 67)
     final m = code128A('0\r');
     expect(m.length, 11 * 4 + 13);

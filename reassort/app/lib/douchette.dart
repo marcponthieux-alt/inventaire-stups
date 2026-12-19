@@ -117,8 +117,10 @@ const String _stop = '1100011101011';
 /// Code 128 jeu A uniquement (caractères 0 à 95 : chiffres, lettres majuscules et touches de contrôle comme Entrée).
 /// Retourne les modules (true = barre).
 List<bool> code128A(String text) {
-  final values = <int>[103];
+  // jeu B (départ 104) s'il n'y a pas de caractère de contrôle : même code que les guides Honeywell ; sinon jeu A (103)
+  final values = <int>[text.codeUnits.any((u) => u < 32) ? 103 : 104];
   for (final u in text.codeUnits) {
+    if (u == kFnc3) { values.add(96); continue; } // FNC3 : code de menu Honeywell
     if (u > 95) throw ArgumentError('caractère hors jeu A : $u');
     values.add(u < 32 ? u + 64 : u - 32);
   }
@@ -172,3 +174,23 @@ List<Reglage> sequenceDelai(String deux) {
     const Reglage('Sortir du mode réglage (enregistre)', '00000\r'),
   ];
 }
+
+/// Caractère réservé qui représente FNC3 dans le texte d'un code (codes de menu Honeywell).
+const int kFnc3 = 0xF3;
+final String _f3 = String.fromCharCode(kFnc3);
+
+/// Douchette Honeywell 3320g (LGPI). Pauses en pas de 5 ms (0 à 1000 = 5 s).
+///  - pause après Entrée (laisse à LGPI le temps d'afficher la bulle d'information après le CIP) ;
+///  - pause après chaque touche de commande (Entrée, Échap), pour laisser la bulle se fermer avant la quantité.
+List<Reglage> sequenceHoneywell(int msEntree, int msCommande) => [
+      Reglage('Pause déclenchée par la touche Entrée', '${_f3}DLY_XX0D.'),
+      Reglage('Pause après Entrée : ${msEntree / 1000} s', '${_f3}DLYCRX${msEntree ~/ 5}.'),
+      Reglage('Pause après Entrée et Échap : ${msCommande / 1000} s', '${_f3}DLYFNC${msCommande ~/ 5}.'),
+    ];
+
+/// Réglage habituel (inventaire stupéfiants dans LGPI) : 0,3 s après Entrée, pas de pause après Échap.
+List<Reglage> retablirHoneywell() => [
+      Reglage('Pause déclenchée par la touche Entrée', '${_f3}DLY_XX0D.'),
+      Reglage('Pause après Entrée : 0.3 s', '${_f3}DLYCRX60.'),
+      Reglage('Pas de pause après Échap', '${_f3}DLYFNC0.'),
+    ];

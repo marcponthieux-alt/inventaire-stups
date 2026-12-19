@@ -8,6 +8,7 @@ class Ref {
   final int? qty;
   final bool validated;
   final String zone; // nom de la zone géographique (C1H…), vide si aucune
+  final bool famille; // famille générique : deux bulles LGPI, donc deux Échap
   const Ref({
     required this.cip,
     required this.name,
@@ -18,6 +19,7 @@ class Ref {
     required this.qty,
     required this.validated,
     this.zone = '',
+    this.famille = false,
   });
 
   bool get robot => depot == 'ROBOT';
@@ -35,6 +37,7 @@ class Ref {
         qty: m['qty'] as int?,
         validated: ((m['validated'] as int?) ?? 0) == 1,
         zone: (m['zone'] as String?) ?? '',
+        famille: ((m['famille'] as int?) ?? 0) == 1,
       );
 }
 
@@ -52,7 +55,8 @@ class OrderLine {
   final String depot;
   final int qty;
   final bool prepared;
-  const OrderLine(this.id, this.cip, this.name, this.depot, this.qty, this.prepared);
+  final bool famille;
+  const OrderLine(this.id, this.cip, this.name, this.depot, this.qty, this.prepared, [this.famille = false]);
 
   factory OrderLine.fromMap(Map<String, Object?> m) => OrderLine(
         m['id'] as int,
@@ -61,6 +65,7 @@ class OrderLine {
         m['depot'] as String,
         m['qty'] as int,
         ((m['prepared'] as int?) ?? 0) == 1,
+        ((m['fam'] as int?) ?? 0) == 1,
       );
 }
 

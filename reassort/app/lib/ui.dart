@@ -60,3 +60,18 @@ Future<int?> askNumber(BuildContext c, String title, {String? hint, int? initial
   );
   return r;
 }
+
+/// Petit « G » discret : famille générique (deux Échap dans le code LGPI).
+class GBadge extends StatelessWidget {
+  const GBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 16,
+        height: 16,
+        alignment: Alignment.center,
+        margin: const EdgeInsets.only(right: 5),
+        decoration: BoxDecoration(color: Colors.white54, shape: BoxShape.circle, border: Border.all(color: C.muted, width: 1)),
+        child: const Text('G', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: C.muted, height: 1)),
+      );
+}

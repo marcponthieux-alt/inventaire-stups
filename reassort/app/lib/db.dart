@@ -66,6 +66,10 @@ class Db {
             await t.update('refs', {'zone': z}, where: 'cip = ?', whereArgs: [r.cip]);
             assigned++;
           }
+          // la famille du fichier ne remplace pas un réglage fait à la main
+          if (r.famille != null) {
+            await t.update('refs', {'famille': r.famille! ? 1 : 0}, where: 'cip = ? AND famille_set = 0', whereArgs: [r.cip]);
+          }
           continue;
         }
         fresh.putIfAbsent(z, () => []).add(r);
@@ -74,7 +78,7 @@ class Db {
         final mn = Sqflite.firstIntValue(await t.rawQuery('SELECT MIN(pos) FROM refs WHERE zone = ?', [e.key])) ?? 0;
         var pos = mn - e.value.length;
         for (final r in e.value) {
-          await t.insert('refs', {'cip': r.cip, 'name': r.name, 'depot': r.depot, 'pos': pos++, 'hidden': 0, 'validated': 0, 'zone': e.key});
+          await t.insert('refs', {'cip': r.cip, 'name': r.name, 'depot': r.depot, 'pos': pos++, 'hidden': 0, 'validated': 0, 'zone': e.key, 'famille': r.famille == true ? 1 : 0});
           added++;
         }
       }
@@ -169,7 +173,7 @@ class Db {
     final rows = _sorted(await (await db).query('refs'), await _ords());
     return [
       for (final m in rows)
-        RefExport(m['cip'] as String, m['name'] as String, m['max_qty'] as int?, m['depot'] as String, (m['zone'] as String?) ?? '')
+        RefExport(m['cip'] as String, m['name'] as String, m['max_qty'] as int?, m['depot'] as String, (m['zone'] as String?) ?? '', ((m['famille'] as int?) ?? 0) == 1)
     ];
   }
 
@@ -181,6 +185,7 @@ class Db {
       if (e.value.max != null) { v['max_qty'] = e.value.max; v['qty'] = null; }
       if (e.value.depot != null) v['depot'] = e.value.depot;
       if (e.value.zone != null) v['zone'] = e.value.zone;
+      if (e.value.famille != null) { v['famille'] = e.value.famille! ? 1 : 0; v['famille_set'] = 1; }
       if (v.isEmpty) continue;
       n += await d.update('refs', v, where: 'cip = ?', whereArgs: [e.key]);
     }
@@ -238,6 +243,7 @@ class Db {
           'qty': r.shownQty,
           'pos': pos++,
           'prepared': 0,
+          'fam': r.famille ? 1 : 0,
         });
         await t.update('refs', {'qty': null, 'validated': 0}, where: 'cip = ?', whereArgs: [r.cip]);
       }

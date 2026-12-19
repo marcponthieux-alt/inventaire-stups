@@ -82,7 +82,7 @@ class _ListScreenState extends State<ListScreen> {
     final v = await askNumber(context, r.name, hint: 'Première utilisation : indiquez la quantité maximale à ranger dans le tiroir (valeur par défaut des réassorts).');
     if (v == null) return null;
     await Db.instance.updateRef(r.cip, {'max_qty': v});
-    return Ref(cip: r.cip, name: r.name, depot: r.depot, maxQty: v, pos: r.pos, hidden: r.hidden, qty: r.qty, validated: r.validated, zone: r.zone);
+    return Ref(cip: r.cip, name: r.name, depot: r.depot, maxQty: v, pos: r.pos, hidden: r.hidden, qty: r.qty, validated: r.validated, zone: r.zone, famille: r.famille);
   }
 
   Future<void> _step(Ref r, int d) async {
@@ -222,6 +222,7 @@ class _ListScreenState extends State<ListScreen> {
             ),
           ]),
           Row(children: [
+            if (r.famille) const GBadge(),
             Expanded(child: Text('${r.cip} · ${r.robot ? 'ROBOT' : 'PHARMA'}${done ? (prepared ? ' · commandée et préparée' : ' · commandée') : ''}', style: const TextStyle(fontSize: 11, color: C.muted))),
             IconButton.filledTonal(onPressed: v ? null : () => _step(r, -1), icon: const Icon(Icons.remove)),
             SizedBox(
@@ -259,12 +260,14 @@ class _SettingsSheet extends StatefulWidget {
 class _SettingsSheetState extends State<_SettingsSheet> {
   late String _depot;
   late String _zone;
+  late bool _fam;
   late final TextEditingController _max;
 
   @override
   void initState() {
     super.initState();
     _depot = widget.ref.depot;
+    _fam = widget.ref.famille;
     _zone = widget.zones.any((z) => z.name == widget.ref.zone) ? widget.ref.zone : '';
     _max = TextEditingController(text: widget.ref.maxQty?.toString() ?? '');
   }
@@ -273,6 +276,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     final m = int.tryParse(_max.text.trim());
     final old = widget.ref;
     final vals = <String, Object?>{'depot': _depot};
+    if (_fam != old.famille) { vals['famille'] = _fam ? 1 : 0; vals['famille_set'] = 1; }
     if (m != null && m > 0) {
       vals['max_qty'] = m;
       if (old.qty == null || old.qty == old.maxQty) vals['qty'] = null; // le défaut suit le nouveau max
@@ -327,6 +331,13 @@ class _SettingsSheetState extends State<_SettingsSheet> {
             ),
             const SizedBox(height: 12),
           ],
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _fam,
+            title: const Text('Famille générique', style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('Code LGPI : deux Échap au lieu d\'un. Affiche un « G » sur la ligne.'),
+            onChanged: (v) => setState(() => _fam = v),
+          ),
           OutlinedButton.icon(
             onPressed: () => Navigator.pop(context, 'move'),
             icon: const Icon(Icons.swap_vert),
