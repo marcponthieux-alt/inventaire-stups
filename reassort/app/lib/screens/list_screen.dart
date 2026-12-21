@@ -222,7 +222,6 @@ class _ListScreenState extends State<ListScreen> {
             ),
           ]),
           Row(children: [
-            if (r.famille) const GBadge(),
             Expanded(child: Text('${r.cip} · ${r.robot ? 'ROBOT' : 'PHARMA'}${done ? (prepared ? ' · commandée et préparée' : ' · commandée') : ''}', style: const TextStyle(fontSize: 11, color: C.muted))),
             IconButton.filledTonal(onPressed: v ? null : () => _step(r, -1), icon: const Icon(Icons.remove)),
             SizedBox(
@@ -279,7 +278,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     if (_fam != old.famille) { vals['famille'] = _fam ? 1 : 0; vals['famille_set'] = 1; }
     if (m != null && m > 0) {
       vals['max_qty'] = m;
-      if (old.qty == null || old.qty == old.maxQty) vals['qty'] = null; // le défaut suit le nouveau max
+      if (old.qty == null || old.qty == old.defaultQty) vals['qty'] = null; // le défaut suit le nouveau max
     }
     await Db.instance.updateRef(old.cip, vals);
     if (_zone != old.zone) await Db.instance.setZoneTop(old.cip, _zone); // arrive en haut de la nouvelle zone
@@ -331,13 +330,6 @@ class _SettingsSheetState extends State<_SettingsSheet> {
             ),
             const SizedBox(height: 12),
           ],
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _fam,
-            title: const Text('Famille générique', style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('Code LGPI : Échap, Entrée, Échap au lieu d\'un seul Échap. Affiche un « G » sur la ligne.'),
-            onChanged: (v) => setState(() => _fam = v),
-          ),
           OutlinedButton.icon(
             onPressed: () => Navigator.pop(context, 'move'),
             icon: const Icon(Icons.swap_vert),

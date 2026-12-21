@@ -185,12 +185,12 @@ final String _f3 = String.fromCharCode(kFnc3);
 List<Reglage> sequenceHoneywell(int msEntree, int msCommande) => [
       Reglage('Pause déclenchée par la touche Entrée', '${_f3}DLY_XX0D.'),
       Reglage('Pause après Entrée : ${msEntree / 1000} s', '${_f3}DLYCRX${msEntree ~/ 5}.'),
-      Reglage('Pause après Entrée et Échap : ${msCommande / 1000} s', '${_f3}DLYFNC${msCommande ~/ 5}.'),
+      Reglage('Pause supplémentaire : ${msCommande / 1000} s', '${_f3}DLYFNC${msCommande ~/ 5}.'),
     ];
 
 /// Réglage habituel (inventaire stupéfiants dans LGPI) : 0,3 s après Entrée, pas de pause après Échap.
 List<Reglage> retablirHoneywell() => [
       Reglage('Pause déclenchée par la touche Entrée', '${_f3}DLY_XX0D.'),
       Reglage('Pause après Entrée : 0.3 s', '${_f3}DLYCRX60.'),
-      Reglage('Pas de pause après Échap', '${_f3}DLYFNC0.'),
+      Reglage('Pas de pause supplémentaire', '${_f3}DLYFNC0.'),
     ];

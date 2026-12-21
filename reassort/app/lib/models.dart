@@ -25,7 +25,9 @@ class Ref {
   bool get robot => depot == 'ROBOT';
 
   /// Quantité affichée : celle saisie, sinon le maximum.
-  int get shownQty => qty ?? maxQty ?? 0;
+  /// Quantité proposée par défaut : la moitié du maximum (arrondie au-dessus).
+  int get defaultQty => maxQty == null ? 0 : (maxQty! + 1) ~/ 2;
+  int get shownQty => qty ?? defaultQty;
 
   factory Ref.fromMap(Map<String, Object?> m) => Ref(
         cip: m['cip'] as String,

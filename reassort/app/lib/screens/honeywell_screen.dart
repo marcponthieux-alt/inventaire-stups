@@ -5,7 +5,7 @@ import '../douchette.dart';
 import '../ui.dart';
 import 'douchette_screen.dart';
 
-/// Réglage des pauses de la douchette Honeywell 3320g (saisie dans LGPI). Un code à la fois.
+/// Réglage des pauses de la douchette Honeywell branchée sur le robot Mekapharm. Un code à la fois.
 class HoneywellScreen extends StatefulWidget {
   final bool retablir;
   const HoneywellScreen({super.key, required this.retablir});
@@ -59,23 +59,23 @@ class _HoneywellScreenState extends State<HoneywellScreen> {
       ),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         if (!widget.retablir) ...[
-          _choice('Pause après Entrée (le temps que LGPI affiche la bulle après le CIP) :', _entree, _e, (v) async {
+          _choice('Pause après Entrée (le temps que le robot traite le CIP ou la quantité) :', _entree, _e, (v) async {
             setState(() { _e = v; _i = 0; });
             await Db.instance.setMeta('hwEntree', '$v');
           }),
-          _choice('Pause après Entrée et Échap (le temps que la bulle se ferme avant la quantité) :', _commande, _c, (v) async {
+          _choice('Pause supplémentaire après chaque touche Entrée :', _commande, _c, (v) async {
             setState(() { _c = v; _i = 0; });
             await Db.instance.setMeta('hwCommande', '$v');
           }),
         ] else
-          const Text('Remet le réglage de l\'inventaire stupéfiants : 0,3 s après Entrée, pas de pause après Échap.',
+          const Text('Remet le réglage habituel : 0,3 s après Entrée, sans pause supplémentaire.',
               style: TextStyle(color: C.muted, fontSize: 13)),
         const SizedBox(height: 6),
         Text('Code ${_i + 1} / ${steps.length}', style: const TextStyle(color: C.pri, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
         Text(s.titre, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
         const SizedBox(height: 4),
-        const Text('Scanner ce code avec la douchette Honeywell, attendre le bip, puis toucher « Suivant ». Luminosité au maximum.',
+        const Text('Scanner ce code avec la douchette Honeywell du robot, attendre le bip, puis toucher « Suivant ». Luminosité au maximum.',
             style: TextStyle(color: C.muted, fontSize: 12)),
         const SizedBox(height: 12),
         Container(
@@ -99,7 +99,7 @@ class _HoneywellScreenState extends State<HoneywellScreen> {
               onPressed: () {
                 if (last) {
                   Navigator.pop(context);
-                  toast(context, widget.retablir ? 'Honeywell rétablie' : 'Honeywell ralentie : ${_s(_e)} après Entrée, ${_s(_c)} après Échap');
+                  toast(context, widget.retablir ? 'Honeywell rétablie' : 'Honeywell ralentie : ${_s(_e)} + ${_s(_c)} après Entrée');
                 } else {
                   setState(() => _i++);
                 }

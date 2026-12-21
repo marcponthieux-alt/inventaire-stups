@@ -6,7 +6,6 @@ import '../db.dart';
 import '../models.dart';
 import '../qr_view.dart';
 import '../ui.dart';
-import 'douchette_screen.dart';
 import 'honeywell_screen.dart';
 
 class OrderScreen extends StatefulWidget {
@@ -21,7 +20,6 @@ class _OrderScreenState extends State<OrderScreen> {
   List<OrderLine> _lines = [];
   int _per = kRefsPerCode; // références par code (1 = un code par ligne : pause naturelle entre deux lectures)
   bool _dm = true; // true : DataMatrix, false : QR code
-  bool _lgpi = false; // format LGPI (Honeywell, avec Échap) ou Mekapharm (robot)
   int? _open; // ligne dépliée (1er clic) : le 2e clic la marque préparée
 
   @override
@@ -34,18 +32,12 @@ class _OrderScreenState extends State<OrderScreen> {
     final l = await Db.instance.orderLines(widget.orderId);
     final t = await Db.instance.meta('codeType');
     final per = int.tryParse(await Db.instance.meta('perCode') ?? '') ?? kRefsPerCode;
-    final mode = await Db.instance.meta('codeMode');
-    if (mounted) setState(() { _lines = l; _dm = t != 'QR'; _per = per; _lgpi = mode == 'LGPI'; });
+    if (mounted) setState(() { _lines = l; _dm = t != 'QR'; _per = per; });
   }
 
   Future<void> _setPer(int n) async {
     setState(() { _per = n; _open = null; });
     await Db.instance.setMeta('perCode', '$n');
-  }
-
-  Future<void> _setMode(bool lgpi) async {
-    setState(() => _lgpi = lgpi);
-    await Db.instance.setMeta('codeMode', lgpi ? 'LGPI' : 'MEKA');
   }
 
   Future<void> _setType(bool dm) async {
@@ -80,7 +72,7 @@ class _OrderScreenState extends State<OrderScreen> {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(l.name, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, decoration: l.prepared ? TextDecoration.lineThrough : null)),
-                  Row(children: [if (l.famille) const GBadge(), Text(l.cip, style: const TextStyle(fontSize: 11, color: C.muted))]),
+                  Row(children: [Text(l.cip, style: const TextStyle(fontSize: 11, color: C.muted))]),
                 ]),
               ),
               Text('× ${l.qty}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
@@ -124,26 +116,13 @@ class _OrderScreenState extends State<OrderScreen> {
           robot.isEmpty
               ? const Center(child: Text('Aucune ligne ROBOT', style: TextStyle(color: C.muted)))
               : ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 40), children: [
-                  SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(value: true, label: Text('LGPI (Honeywell)')),
-                      ButtonSegment(value: false, label: Text('Mekapharm')),
-                    ],
-                    selected: {_lgpi},
-                    showSelectedIcon: false,
-                    onSelectionChanged: (s) => _setMode(s.first),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                      _lgpi
-                          ? 'Codes à scanner dans LGPI : CIP, Entrée, Échap (pour « G » : Échap, Entrée, Échap), quantité, Entrée. Luminosité de l\'écran au maximum.'
-                          : 'Codes à scanner avec la douchette du robot : CIP, Entrée, quantité, Entrée. Luminosité de l\'écran au maximum.',
-                      style: const TextStyle(color: C.muted, fontSize: 12)),
+                  const Text('Scanner chaque code avec la douchette Honeywell du robot : CIP, Entrée, quantité, Entrée. Luminosité de l\'écran au maximum.',
+                      style: TextStyle(color: C.muted, fontSize: 12)),
                   const SizedBox(height: 8),
                   Row(children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _lgpi ? const HoneywellScreen(retablir: false) : const DouchetteScreen(retablir: false))),
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HoneywellScreen(retablir: false))),
                         icon: const Icon(Icons.slow_motion_video),
                         label: const Text('1. Ralentir la douchette'),
                       ),
@@ -151,7 +130,7 @@ class _OrderScreenState extends State<OrderScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _lgpi ? const HoneywellScreen(retablir: true) : const DouchetteScreen(retablir: true))),
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HoneywellScreen(retablir: true))),
                         icon: const Icon(Icons.speed),
                         label: const Text('3. Rétablir'),
                       ),
@@ -197,12 +176,12 @@ class _OrderScreenState extends State<OrderScreen> {
                             child: _dm
                                 ? bw.BarcodeWidget(
                                     barcode: bw.Barcode.dataMatrix(),
-                                    data: orderText([for (final l in chunks[i]) (l.cip, l.qty, l.famille)], lgpi: _lgpi),
+                                    data: orderText([for (final l in chunks[i]) (l.cip, l.qty)]),
                                     width: 300,
                                     height: 300,
                                     drawText: false,
                                   )
-                                : QrWidget(text: orderText([for (final l in chunks[i]) (l.cip, l.qty, l.famille)], lgpi: _lgpi), size: 300),
+                                : QrWidget(text: orderText([for (final l in chunks[i]) (l.cip, l.qty)]), size: 300),
                           ),
                         ),
                         const SizedBox(height: 10),
